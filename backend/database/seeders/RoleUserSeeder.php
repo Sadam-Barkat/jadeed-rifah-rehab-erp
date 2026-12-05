@@ -15,6 +15,8 @@ class RoleUserSeeder extends Seeder
             'admin-pharmacy',
             'admin-inventory',
             'admin-finance',
+            'admin-fee-plans',
+            'admin-salary',
             'admin-visitors',
             'admin-staff',
             'admin-staff-activity',

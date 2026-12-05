@@ -13,6 +13,7 @@ class FeePlan extends Model
         'admission_id',
         'patient_id',
         'fee_package_id',
+        'plan_extension_id',
         'package_name',
         'program_days',
         'amount',
@@ -80,6 +81,11 @@ class FeePlan extends Model
     public function feePackage(): BelongsTo
     {
         return $this->belongsTo(FeePackage::class);
+    }
+
+    public function planExtension(): BelongsTo
+    {
+        return $this->belongsTo(PlanExtension::class);
     }
 
     public function invoices(): HasMany

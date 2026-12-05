@@ -12,8 +12,8 @@ Update this file whenever optimization work is applied or skipped.
 | 4 | Database indexing | Done | patients + clinical + ops + audit_logs | audit action/module/created_at indexes |
 | 5 | Slim API responses | Done | PatientController + ReportController | overview aggregates only needed KPIs |
 | 8 | Avoid N+1 queries (Laravel eager load) | Done | Patient + DoctorRound + DM contacts/inbox | Aggregated message queries; staff activity eager loads |
-| 13 | Inner scroll for growing lists | Done | Visitors + Staff + Patients + Inventory + Pharmacy + Nursing + Doctor vitals + Petty + Fees + Beds + Management + Reception + Gate + Cook + Psych/Maulana + Messages + MedicinePicker + StockRequestPanel | Users/Vitals/Fees/Beds wrapped in `scroll-panel`; stock request create lines + Done/Pending lists scroll |
-| 14 | Search on expandable lists | Done | Same set as #13 | Debounced search; stock requests also year/month/date filters |
+| 13 | Inner scroll for growing lists | Done | Visitors + Staff + Patients + Inventory + Pharmacy + Nursing + Doctor vitals + Petty + Fees + Beds + Management + Reception + Gate + Cook + Psych/Maulana + Messages + MedicinePicker + StockRequestPanel + FeePlansAdmin | Users/Vitals/Fees/Beds wrapped in `scroll-panel`; stock request create lines + Done/Pending lists scroll; admin fee plans/extensions |
+| 14 | Search on expandable lists | Done | Same set as #13 | Debounced search; stock requests also year/month/date filters; admin fee plans + finance extension lists |
 
 ## Should (light alongside, deep polish later)
 
@@ -37,4 +37,4 @@ Update this file whenever optimization work is applied or skipped.
 - Must remaining: 0 Todo / 0 In Progress
 - Should remaining: 0 Todo / 0 In Progress (#1 and #7 Done)
 - Later: 2
-- Last updated: 2026-12-04 (stock request list filters + inner scroll)
+- Last updated: 2026-12-05 (fee plans admin + plan extension lists)

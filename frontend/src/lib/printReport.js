@@ -1009,3 +1009,64 @@ export async function downloadMonthlyReport(report = {}) {
   doc.save(monthlyReportFileName(report, 'pdf'))
   return true
 }
+
+export function printSalarySlip(slip = {}) {
+  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=7`
+  const org = 'Jadeed Rifah Rehab & Care Center'
+  const money = (n) =>
+    `PKR ${Number(n || 0).toLocaleString('en-PK', {
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2,
+    })}`
+  const status = slip.status === 'paid' ? 'Paid' : slip.status === 'void' ? 'Void' : 'Pending payment'
+  const present = Number(slip.attendance?.present_count || 0)
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(org)} - Salary slip</title>
+  <style>${buildPrintStyles()}
+    .slip-box { border: 1px solid #c5ced8; border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; font-size: 10px; }
+    .slip-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
+    .slip-grid div span { display: block; font-size: 8px; color: #5b6b7c; text-transform: uppercase; letter-spacing: 0.03em; }
+    .net { font-size: 13px; font-weight: 700; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="head">
+      <img src="${logoUrl}" alt="" />
+      <div class="head-text">
+        <p class="org">${escapeHtml(org)}</p>
+        <p class="tagline">Salary slip</p>
+      </div>
+    </div>
+    <h1 class="title">${escapeHtml(slip.slip_code || 'Salary slip')}</h1>
+    <p class="meta">${escapeHtml(slip.period_label || '')} - ${escapeHtml(status)}</p>
+    <div class="slip-box">
+      <div class="slip-grid">
+        <div><span>Staff</span>${escapeHtml(slip.staff?.name || '-')}</div>
+        <div><span>Code</span>${escapeHtml(slip.staff?.staff_code || '-')}</div>
+        <div><span>Role</span>${escapeHtml(slip.staff?.role_name || '-')}</div>
+        <div><span>Gate present days</span>${escapeHtml(String(present))}</div>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>Description</th><th>Amount</th></tr></thead>
+      <tbody>
+        <tr><td>Basic salary</td><td>${escapeHtml(money(slip.basic_salary))}</td></tr>
+        <tr><td>Bonus / extra</td><td>${escapeHtml(money(slip.allowances))}</td></tr>
+        <tr><td>Deductions</td><td>${escapeHtml(money(slip.deductions))}</td></tr>
+        <tr><td><strong>Net salary</strong></td><td><strong>${escapeHtml(money(slip.net_salary))}</strong></td></tr>
+      </tbody>
+    </table>
+    <p class="net">Net payable: ${escapeHtml(money(slip.net_salary))}</p>
+    <div class="foot">
+      <span>Prepared by: ${escapeHtml(slip.created_by_name || 'Admin')}</span>
+      <span>${slip.paid_at_label ? `Paid: ${escapeHtml(slip.paid_at_label)}` : 'Awaiting payment'}</span>
+    </div>
+  </div>
+</body>
+</html>`
+  return printHtmlDocument(html)
+}

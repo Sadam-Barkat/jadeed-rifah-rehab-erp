@@ -60,6 +60,12 @@ export default function FeeClearancePage() {
   const fee = row.fee
   const cleared = Boolean(fee?.fee_cleared)
   const patientId = row.patient?.id
+  const hasInvoice = Number(fee?.invoice_count || 0) > 0
+  const openFeesTo = patientId
+    ? hasInvoice
+      ? `/app/billing?tab=fees&fees=pending&patient_id=${patientId}&pay=1`
+      : `/app/billing?tab=fees&fees=create&patient_id=${patientId}`
+    : null
 
   return (
     <div className="page">
@@ -127,10 +133,10 @@ export default function FeeClearancePage() {
         </div>
 
         <div className="form-actions discharge-detail-actions">
-          {patientId ? (
+          {openFeesTo ? (
             <Link
               className="ui-btn ui-btn-primary ui-btn-md"
-              to={`/app/billing?tab=fees&fees=create&patient_id=${patientId}`}
+              to={openFeesTo}
               state={{ backTo: `/app/fee-clearance/${admissionId}` }}
             >
               Open fees

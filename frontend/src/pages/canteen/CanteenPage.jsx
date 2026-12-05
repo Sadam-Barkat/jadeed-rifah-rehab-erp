@@ -159,6 +159,8 @@ export default function CanteenPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const canUse = (user?.modules || []).includes('canteen')
   const requested = searchParams.get('tab') || 'sale'
+  const focusPatientId = searchParams.get('patient_id') || ''
+  const focusStaffUserId = searchParams.get('staff_user_id') || ''
   const allowed = ['sale', 'khata', 'levels', 'receive']
   const activeTab = allowed.includes(requested) ? requested : 'sale'
 
@@ -367,6 +369,32 @@ export default function CanteenPage() {
     if (!canUse || loading || activeTab !== 'khata') return
     loadAccounts()
   }, [canUse, loading, activeTab, khataType, debouncedAccountSearch, khataYear, khataMonth, khataDate, khataPayStatus])
+
+  useEffect(() => {
+    if (activeTab !== 'khata') return
+    if (focusStaffUserId) {
+      setKhataType('staff')
+      setKhataPayStatus('unpaid')
+      return
+    }
+    if (focusPatientId) {
+      setKhataType('patient')
+      setKhataPayStatus('unpaid')
+    }
+  }, [activeTab, focusPatientId, focusStaffUserId])
+
+  useEffect(() => {
+    if (activeTab !== 'khata' || accountsLoading || !accounts.length) return
+    if (focusStaffUserId) {
+      const hit = accounts.find((a) => String(a.staff_user_id) === String(focusStaffUserId))
+      if (hit) openAccount(hit)
+      return
+    }
+    if (focusPatientId) {
+      const hit = accounts.find((a) => String(a.patient_id) === String(focusPatientId))
+      if (hit) openAccount(hit)
+    }
+  }, [activeTab, focusPatientId, focusStaffUserId, accounts, accountsLoading])
 
   if (!canUse) {
     return <Navigate to={homePathForUser(user)} replace />

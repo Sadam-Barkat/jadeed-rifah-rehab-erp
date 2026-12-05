@@ -110,6 +110,18 @@ export default function NotificationBell() {
   function resolveLink(item) {
     const feePlanId = Number(item?.meta?.fee_plan_id || 0)
     if (feePlanId > 0) return `/app/fee-plans/${feePlanId}`
+    const planExtensionId = Number(item?.meta?.plan_extension_id || 0)
+    const type = String(item?.type || '')
+    if (planExtensionId > 0 || type.startsWith('plan_extension.')) {
+      if (type === 'plan_extension.pending' || String(item?.link || '').includes('/admin/fee-plans')) {
+        return '/app/admin/fee-plans?tab=extensions'
+      }
+      const patientId = Number(item?.meta?.patient_id || 0)
+      if (patientId > 0) {
+        return `/app/billing?tab=fees&fees=create&patient_id=${patientId}`
+      }
+      return String(item?.link || '/app/billing?tab=fees&fees=extend')
+    }
     const paymentId = Number(item?.meta?.payment_id || 0)
     if (paymentId > 0) return `/app/payments/${paymentId}`
     const stockRequestId = Number(item?.meta?.stock_request_id || 0)
@@ -117,7 +129,6 @@ export default function NotificationBell() {
     const patientId = Number(item?.meta?.patient_id || 0)
     const admissionId = Number(item?.meta?.admission_id || 0)
     const link = String(item?.link || '').trim()
-    const type = String(item?.type || '')
 
     if (
       type === 'discharge.fee_clearance' ||
@@ -125,6 +136,17 @@ export default function NotificationBell() {
     ) {
       if (admissionId > 0) return `/app/fee-clearance/${admissionId}`
       if (link.includes('/fee-clearance/')) return link
+    }
+
+    if (
+      type === 'discharge.canteen_clearance'
+      || type === 'staff.canteen_clearance'
+      || link.includes('/canteen')
+    ) {
+      const staffUserId = Number(item?.meta?.staff_user_id || 0)
+      if (staffUserId > 0) return `/app/canteen?tab=khata&staff_user_id=${staffUserId}`
+      if (patientId > 0) return `/app/canteen?tab=khata&patient_id=${patientId}`
+      return link.includes('/canteen') ? link : '/app/canteen?tab=khata'
     }
 
     // Discharge request (Admin) → patient detail under Management “Discharge requests”

@@ -143,12 +143,218 @@ html[data-theme='dark'] .password-toggle:hover {
   margin: 0;
 }
 
+.data-table.fee-plans-table th,
+.data-table.fee-plans-table td {
+  padding-top: 14px;
+  padding-bottom: 14px;
+}
+
+.data-table.fee-plans-table th:first-child,
+.data-table.fee-plans-table td:first-child {
+  padding-left: var(--space-4);
+}
+
+.data-table.fee-plans-table th:last-child,
+.data-table.fee-plans-table td:last-child {
+  padding-right: var(--space-4);
+  text-align: right;
+}
+
 .list-toolbar {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
   align-items: center;
   margin-bottom: var(--space-3);
+}
+
+.salary-slip-toolbar {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow: visible;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+}
+
+.salary-slip-toolbar > .ui-select {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  max-width: none;
+  min-height: 38px;
+  font-size: 0.9rem;
+}
+
+.salary-slip-toolbar > .ui-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 38px;
+  padding-inline: 1rem;
+}
+
+.salary-individual-panel {
+  margin-top: var(--space-3);
+  min-width: 0;
+}
+
+.salary-individual-panel .panel-head {
+  margin-bottom: var(--space-2);
+}
+
+.salary-staff-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  justify-content: space-between;
+}
+
+.salary-staff-head h3 {
+  margin: 0;
+}
+
+.salary-staff-head .ui-input {
+  flex: 1 1 160px;
+  max-width: 280px;
+  min-width: 0;
+  min-height: 34px;
+}
+
+.salary-slip-list {
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface, #fff);
+  max-height: min(420px, 55vh);
+  min-height: 180px;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  min-width: 0;
+}
+
+.salary-individual-list {
+  max-height: min(480px, 58vh);
+  min-height: 220px;
+}
+
+.salary-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(88px, 0.7fr) minmax(72px, 0.5fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  padding: 12px var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  min-width: 0;
+}
+
+.salary-row:last-child {
+  border-bottom: 0;
+}
+
+.salary-row-staff {
+  grid-template-columns: minmax(0, 1.5fr) minmax(88px, 0.7fr) auto;
+}
+
+.salary-row-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: color-mix(in srgb, var(--color-bg, #f4f7fb) 92%, #fff);
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-muted, #5b6b7c);
+  padding-top: 10px;
+  padding-bottom: 10px;
+}
+
+.salary-row-main {
+  min-width: 0;
+}
+
+.salary-row-main strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.salary-row-amount,
+.salary-row-status {
+  min-width: 0;
+}
+
+.salary-row-action {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.salary-row-action .ui-btn {
+  white-space: nowrap;
+}
+
+@media (max-width: 720px) {
+  .salary-slip-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .salary-slip-toolbar > .ui-select {
+    flex: 1 1 calc(50% - var(--space-2));
+    min-width: 120px;
+  }
+
+  .salary-slip-toolbar > .ui-btn {
+    flex: 1 1 100%;
+  }
+
+  .salary-staff-head .ui-input {
+    flex: 1 1 100%;
+    max-width: none;
+  }
+
+  .salary-slip-list,
+  .salary-individual-list {
+    min-height: 160px;
+    max-height: min(420px, 50vh);
+  }
+
+  /* Keep same column order; scroll if narrow */
+  .salary-row {
+    min-width: 520px;
+  }
+
+  .salary-row-staff {
+    min-width: 420px;
+  }
+}
+
+@media (max-width: 480px) {
+  .salary-slip-toolbar > .ui-select {
+    flex: 1 1 100%;
+  }
+}
+
+.salary-att-block {
+  margin-top: var(--space-2);
+}
+
+.salary-att-scroll {
+  max-height: min(220px, 36vh);
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+
+.salary-att-scroll .data-table {
+  min-width: 0;
+}
+
+.salary-att-scroll .data-table th,
+.salary-att-scroll .data-table td {
+  padding: 8px 10px;
+  font-size: 0.85rem;
 }
 
 .list-toolbar > .ui-input {
@@ -826,13 +1032,14 @@ html[data-theme='dark'] .password-toggle:hover {
 }
 
 .page-tab {
-  min-height: 36px;
-  padding: 0 14px;
+  min-height: 32px;
+  padding: 0 12px;
   border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: 9px;
   background: var(--color-surface);
   color: var(--color-text);
   font: inherit;
+  font-size: 0.9rem;
   font-weight: 600;
   cursor: pointer;
 }
@@ -1208,6 +1415,14 @@ html[data-theme='dark'] .password-toggle:hover {
   font-size: 0.8rem;
   font-weight: 700;
   text-transform: capitalize;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.2;
+}
+
+.fees-await-badge {
+  text-transform: none;
+  font-size: 0.75rem;
 }
 
 .badge-ok {
@@ -3848,16 +4063,29 @@ html[data-theme='dark'] .password-toggle:hover {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding-bottom: var(--space-8);
+  padding-bottom: calc(var(--space-8) + 32px);
+  min-width: 0;
+  overflow: visible;
 }
 
 .fees-panel .filter-tabs {
   margin-bottom: 0;
+  flex-shrink: 0;
 }
 
 .fees-panel .list-toolbar {
   margin-top: 0;
   margin-bottom: 0;
+}
+
+/* Tall create/extend forms: keep Notes + actions reachable */
+.fees-panel > form.panel {
+  max-height: calc(100dvh - 170px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-bottom: var(--space-6);
 }
 
 /* Keep cards scrollable; pagination always below and reachable via page scroll */
@@ -3877,8 +4105,9 @@ html[data-theme='dark'] .password-toggle:hover {
 }
 
 .page.finance-page {
-  padding-bottom: var(--space-8);
+  padding-bottom: calc(var(--space-8) + 40px);
   overflow: visible;
+  min-width: 0;
 }
 
 .fees-click-card {
@@ -4046,14 +4275,14 @@ html[data-theme='dark'] .password-toggle:hover {
 .filter-tab {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   border: 1px solid var(--color-border);
   background: var(--color-surface, #fff);
-  border-radius: 10px;
-  padding: 8px 14px;
-  min-height: 40px;
+  border-radius: 9px;
+  padding: 6px 12px;
+  min-height: 32px;
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.85rem;
   color: var(--color-muted);
   cursor: pointer;
 }
@@ -4100,10 +4329,10 @@ html[data-theme='dark'] .password-toggle:hover {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: var(--space-4);
-  align-items: stretch;
+  align-items: start;
   align-content: start;
-  grid-auto-rows: minmax(220px, auto);
-  min-height: 280px;
+  grid-auto-rows: auto;
+  min-height: 0;
   max-height: min(62vh, 640px);
   width: 100%;
   max-width: 100%;
@@ -4120,9 +4349,13 @@ html[data-theme='dark'] .password-toggle:hover {
 .entity-card {
   position: relative;
   z-index: 0;
+  isolation: isolate;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  min-width: 0;
+  height: auto;
   border: 1px solid var(--color-border);
   border-radius: 14px;
   background: var(--color-surface, #fff);
@@ -4195,6 +4428,9 @@ html[data-theme='dark'] .password-toggle:hover {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+  position: relative;
+  z-index: 1;
+  max-width: 100%;
 }
 
 .badge-success {
@@ -4244,6 +4480,16 @@ html[data-theme='dark'] .password-toggle:hover {
   border-radius: 10px;
   border: 1px solid var(--color-border);
   background: var(--color-bg);
+}
+
+.entity-card.is-dues-due {
+  border-color: #c62828;
+  box-shadow: inset 3px 0 0 #c62828;
+}
+
+.entity-card .is-dues-text {
+  color: #c62828;
+  font-weight: 700;
 }
 
 .discharge-fee-warn {

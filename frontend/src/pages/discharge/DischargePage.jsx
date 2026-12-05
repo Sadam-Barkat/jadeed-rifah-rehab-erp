@@ -136,6 +136,8 @@ export default function DischargePage() {
   }
 
   const feeCleared = Boolean(selected?.fee?.fee_cleared)
+  const planCleared = Boolean(selected?.fee?.plan_cleared ?? selected?.fee?.fee_cleared)
+  const canteenCleared = Boolean(selected?.fee?.canteen_cleared ?? true)
   const isPatientsTab = activeStage === 'patients'
   const isPending = activeStage === 'pending' || selected?.stage === 'pending'
   const isDischarged = activeStage === 'discharged' || selected?.stage === 'discharged'
@@ -151,9 +153,24 @@ export default function DischargePage() {
         body: { admission_id: Number(selected.admission_id) },
       })
       toast.success(data.message || 'Finance notified')
-      setSelected(null)
     } catch (err) {
       toast.error(err.message || 'Could not notify Finance')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function notifyCanteen() {
+    if (!selected?.admission_id) return
+    setSaving(true)
+    try {
+      const data = await api('/discharges/notify-canteen', {
+        method: 'POST',
+        body: { admission_id: Number(selected.admission_id) },
+      })
+      toast.success(data.message || 'Canteen notified')
+    } catch (err) {
+      toast.error(err.message || 'Could not notify Canteen')
     } finally {
       setSaving(false)
     }
@@ -216,6 +233,22 @@ export default function DischargePage() {
         ],
         ['Package', selected.package_name || '—'],
         ['Condition', conditionLabel(selected.condition || activeStage)],
+        ...(selected.fee && !isDischarged
+          ? [
+              [
+                'Plan fee',
+                selected.fee.plan_cleared
+                  ? 'Cleared'
+                  : `Due ${formatPkrExact(selected.fee.balance ?? 0)}`,
+              ],
+              [
+                'Canteen',
+                selected.fee.canteen_cleared
+                  ? 'Cleared'
+                  : `Due ${formatPkrExact(selected.fee.canteen_balance ?? 0)}`,
+              ],
+            ]
+          : []),
         ...(isDischarged
           ? [
               ['Discharged', selected.discharged_at_label || '—'],
@@ -283,11 +316,13 @@ export default function DischargePage() {
           <p className="panel-copy">{emptyCopy}</p>
         ) : (
           <div className="scroll-panel entity-card-grid">
-            {rows.map((row) => (
+            {rows.map((row) => {
+              const duesOpen = activeStage !== 'discharged' && row.fee && !row.fee.fee_cleared
+              return (
               <button
                 key={`${row.admission_id}-${row.discharge_id || row.condition || activeStage}`}
                 type="button"
-                className="entity-card fees-click-card"
+                className={`entity-card fees-click-card${duesOpen ? ' is-dues-due' : ''}`}
                 onClick={() => openCard(row)}
               >
                 <div className="entity-card-top">
@@ -320,18 +355,27 @@ export default function DischargePage() {
                         <dd>{row.admitted_at_label || '—'}</dd>
                       </div>
                       <div>
-                        <dt>Fee</dt>
-                        <dd>
-                          {row.fee?.fee_cleared
+                        <dt>Plan</dt>
+                        <dd className={row.fee?.plan_cleared === false ? 'is-dues-text' : undefined}>
+                          {row.fee?.plan_cleared
                             ? 'Cleared'
                             : formatPkrExact(row.fee?.balance ?? 0)}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>Canteen</dt>
+                        <dd className={row.fee?.canteen_cleared === false ? 'is-dues-text' : undefined}>
+                          {row.fee?.canteen_cleared
+                            ? 'Cleared'
+                            : formatPkrExact(row.fee?.canteen_balance ?? 0)}
                         </dd>
                       </div>
                     </>
                   )}
                 </dl>
               </button>
-            ))}
+              )
+            })}
           </div>
         )}
       </section>
@@ -361,15 +405,24 @@ export default function DischargePage() {
             {canRequest && !feeCleared ? (
               <p className="panel-copy discharge-fee-warn">{selected.fee?.block_reason}</p>
             ) : null}
+            {canConfirm && !feeCleared ? (
+              <p className="panel-copy discharge-fee-warn">{selected.fee?.block_reason}</p>
+            ) : null}
 
             <div className="form-actions discharge-detail-actions">
               <Button type="button" variant="ghost" disabled={saving} onClick={() => setSelected(null)}>
                 Close
               </Button>
 
-              {canRequest && !feeCleared ? (
+              {canRequest && !planCleared ? (
                 <Button type="button" disabled={saving} onClick={notifyFinance}>
                   {saving ? 'Sending…' : 'Notify Finance'}
+                </Button>
+              ) : null}
+
+              {canRequest && !canteenCleared ? (
+                <Button type="button" disabled={saving} onClick={notifyCanteen}>
+                  {saving ? 'Sending…' : 'Notify Canteen'}
                 </Button>
               ) : null}
 

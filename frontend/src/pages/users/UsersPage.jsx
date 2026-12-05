@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Copy, MessageCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
+import { formatPkrExact } from '../../lib/format'
 import {
   digitsOnly,
   formatPkCnic,
@@ -32,6 +33,7 @@ const emptyForm = {
   city: '',
   qualification: '',
   joined_on: '',
+  monthly_salary: '',
   role_id: '',
   is_active: true,
 }
@@ -113,7 +115,51 @@ export default function UsersPage({ embedded = false }) {
   const [credentials, setCredentials] = useState(null)
   const [endTarget, setEndTarget] = useState(null)
   const [endReason, setEndReason] = useState('')
+  const [endCanteen, setEndCanteen] = useState(null)
+  const [endCanteenLoading, setEndCanteenLoading] = useState(false)
   const [reactivateTarget, setReactivateTarget] = useState(null)
+
+  async function openEndEmployment(user) {
+    setEndReason('')
+    setEndTarget(user)
+    setEndCanteen(null)
+    setEndCanteenLoading(true)
+    try {
+      const res = await api(`/users/${user.id}/canteen-clearance`)
+      setEndCanteen(res.data || null)
+    } catch (err) {
+      toast.error(err.message || 'Failed to check canteen dues')
+      setEndCanteen({ canteen_cleared: false, block_reason: err.message || 'Could not check dues' })
+    } finally {
+      setEndCanteenLoading(false)
+    }
+  }
+
+  async function refreshEndCanteen() {
+    if (!endTarget) return
+    setEndCanteenLoading(true)
+    try {
+      const res = await api(`/users/${endTarget.id}/canteen-clearance`)
+      setEndCanteen(res.data || null)
+    } catch (err) {
+      toast.error(err.message || 'Failed to refresh canteen dues')
+    } finally {
+      setEndCanteenLoading(false)
+    }
+  }
+
+  async function notifyCanteenForStaff() {
+    if (!endTarget) return
+    setStatusBusy(true)
+    try {
+      const data = await api(`/users/${endTarget.id}/notify-canteen`, { method: 'POST' })
+      toast.success(data.message || 'Canteen notified')
+    } catch (err) {
+      toast.error(err.message || 'Could not notify Canteen')
+    } finally {
+      setStatusBusy(false)
+    }
+  }
 
   useEffect(() => {
     setStatusTab(statusFromUrl)
@@ -146,10 +192,16 @@ export default function UsersPage({ embedded = false }) {
       'city',
       'qualification',
       'joined_on',
+      'monthly_salary',
       'role_id',
     ]
     textFields.forEach((key) => {
       const value = form[key]
+      if (key === 'monthly_salary') {
+        const amount = value === '' || value == null ? '0' : String(value).trim()
+        fd.append('monthly_salary', amount)
+        return
+      }
       if (value !== '' && value !== null && value !== undefined) {
         fd.append(key, String(value).trim ? String(value).trim() : String(value))
       }
@@ -238,6 +290,10 @@ export default function UsersPage({ embedded = false }) {
       city: user.city || '',
       qualification: user.qualification || '',
       joined_on: user.joined_at || '',
+      monthly_salary:
+        user.monthly_salary == null || user.monthly_salary === ''
+          ? ''
+          : String(Number(user.monthly_salary)),
       role_id: user.role?.id ? String(user.role.id) : '',
       is_active: Boolean(user.is_active),
     })
@@ -259,9 +315,13 @@ export default function UsersPage({ embedded = false }) {
       toast.success('Staff deactivated')
       setEndTarget(null)
       setEndReason('')
+      setEndCanteen(null)
       await load(page)
     } catch (err) {
       toast.error(err.message || 'Could not end employment')
+      if (err?.data?.code === 'canteen_not_cleared' || /canteen/i.test(String(err.message || ''))) {
+        await refreshEndCanteen()
+      }
     } finally {
       setStatusBusy(false)
     }
@@ -476,6 +536,19 @@ export default function UsersPage({ embedded = false }) {
         />
       </div>
       <div className="ui-field">
+        <label htmlFor="staff_salary">Monthly salary (PKR)</label>
+        <input
+          id="staff_salary"
+          type="number"
+          min="0"
+          step="1"
+          className="ui-input"
+          value={form.monthly_salary}
+          onChange={(e) => setField('monthly_salary', e.target.value)}
+          placeholder="Optional"
+        />
+      </div>
+      <div className="ui-field">
         <label htmlFor="staff_role">Role</label>
         <select
           id="staff_role"
@@ -635,6 +708,10 @@ export default function UsersPage({ embedded = false }) {
                   <dt>Phone</dt>
                   <dd>{u.phone || '—'}</dd>
                 </div>
+                <div>
+                  <dt>Salary</dt>
+                  <dd>{Number(u.monthly_salary) > 0 ? formatPkrExact(u.monthly_salary) : '—'}</dd>
+                </div>
                 {!u.is_active && u.deactivated_at_label ? (
                   <div>
                     <dt>Deactivated</dt>
@@ -664,10 +741,7 @@ export default function UsersPage({ embedded = false }) {
                     type="button"
                     size="sm"
                     variant="ghost"
-                    onClick={() => {
-                      setEndReason('')
-                      setEndTarget(u)
-                    }}
+                    onClick={() => openEndEmployment(u)}
                   >
                     Deactivate
                   </Button>
@@ -722,19 +796,28 @@ export default function UsersPage({ embedded = false }) {
       <Modal
         open={Boolean(endTarget)}
         title="Deactivate staff"
-        confirm
-        danger
         size="sm"
-        cancelLabel="Cancel"
-        confirmLabel={statusBusy ? 'Saving…' : 'Deactivate'}
-        onClose={() => !statusBusy && setEndTarget(null)}
-        onConfirm={confirmEndEmployment}
+        hideFooter
+        onClose={() => {
+          if (statusBusy) return
+          setEndTarget(null)
+          setEndCanteen(null)
+          setEndReason('')
+        }}
       >
         {endTarget ? (
           <div className="form-grid">
             <p className="panel-copy">
               Deactivate {endTarget.name}? Record and certificate stay available.
             </p>
+            {endCanteenLoading ? (
+              <p className="panel-copy">Checking canteen dues…</p>
+            ) : endCanteen && !endCanteen.canteen_cleared ? (
+              <p className="panel-copy discharge-fee-warn">
+                {endCanteen.block_reason
+                  || `Canteen due ${formatPkrExact(endCanteen.canteen_balance || 0)}. Clear before deactivate.`}
+              </p>
+            ) : null}
             <div className="ui-field">
               <label htmlFor="end_reason">Reason</label>
               <input
@@ -745,6 +828,38 @@ export default function UsersPage({ embedded = false }) {
                 placeholder="Optional"
                 maxLength={255}
               />
+            </div>
+            <div className="form-actions full">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={statusBusy}
+                onClick={() => {
+                  setEndTarget(null)
+                  setEndCanteen(null)
+                  setEndReason('')
+                }}
+              >
+                Cancel
+              </Button>
+              {endCanteen && !endCanteen.canteen_cleared ? (
+                <>
+                  <Button type="button" disabled={statusBusy || endCanteenLoading} onClick={notifyCanteenForStaff}>
+                    {statusBusy ? 'Sending…' : 'Notify Canteen'}
+                  </Button>
+                  <Button type="button" variant="secondary" disabled={statusBusy || endCanteenLoading} onClick={refreshEndCanteen}>
+                    Refresh
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  type="button"
+                  disabled={statusBusy || endCanteenLoading || (endCanteen && !endCanteen.canteen_cleared)}
+                  onClick={confirmEndEmployment}
+                >
+                  {statusBusy ? 'Saving…' : 'Deactivate'}
+                </Button>
+              )}
             </div>
           </div>
         ) : null}

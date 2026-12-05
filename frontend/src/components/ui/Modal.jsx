@@ -26,8 +26,12 @@ export default function Modal({
     document.body.style.overflow = 'hidden'
     window.addEventListener('keydown', onKey)
     return () => {
-      document.body.style.overflow = prev
+      document.body.style.overflow = prev || ''
       window.removeEventListener('keydown', onKey)
+      // Avoid sticky layout glitches in scroll grids after modal close
+      requestAnimationFrame(() => {
+        window.dispatchEvent(new Event('resize'))
+      })
     }
   }, [open, onClose])
 

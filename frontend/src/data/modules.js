@@ -30,6 +30,8 @@ export const ADMIN_NAV = [
   { id: 'admin-pharmacy', name: 'Dispenser', path: '/app/admin/pharmacy' },
   { id: 'admin-inventory', name: 'Inventory', path: '/app/admin/inventory' },
   { id: 'admin-finance', name: 'Billing & Finance', path: '/app/admin/finance' },
+  { id: 'admin-fee-plans', name: 'Fee plans', path: '/app/admin/fee-plans' },
+  { id: 'admin-salary', name: 'Salary slips', path: '/app/admin/salary-slips' },
   { id: 'admin-visitors', name: 'Visitors', path: '/app/admin/visitors' },
   { id: 'admin-staff', name: 'Staff', path: '/app/admin/staff' },
   { id: 'admin-staff-activity', name: 'Staff activity', path: '/app/admin/staff-activity' },

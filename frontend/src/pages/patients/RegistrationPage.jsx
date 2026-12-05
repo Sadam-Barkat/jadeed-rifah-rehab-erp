@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
@@ -47,6 +47,7 @@ export default function RegistrationPage({ embedded = false, backTo: backToProp 
   const isAdmin = user?.role_slug === 'admin'
   const isReception = user?.role_slug === 'receptionist'
   const [form, setForm] = useState({ ...emptyForm, action_mode: 'register' })
+  const [planOptions, setPlanOptions] = useState([])
   const [cnicFront, setCnicFront] = useState(null)
   const [cnicBack, setCnicBack] = useState(null)
   const [guardianCnicFront, setGuardianCnicFront] = useState(null)
@@ -65,6 +66,29 @@ export default function RegistrationPage({ embedded = false, backTo: backToProp 
       : isAdmin
         ? '/app/management?tab=patients&status=registered'
         : '/app/patients')
+
+  useEffect(() => {
+    let alive = true
+    async function loadPlans() {
+      try {
+        const res = await api('/fee-packages?status=active')
+        if (!alive) return
+        const rows = res.data || []
+        setPlanOptions(rows)
+        if (rows.length && !rows.some((p) => String(p.program_days) === String(form.plan_days))) {
+          setForm((prev) => ({ ...prev, plan_days: String(rows[0].program_days) }))
+        }
+      } catch {
+        if (alive) setPlanOptions([])
+      }
+    }
+    loadPlans()
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
   function setField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }))
   }
@@ -226,9 +250,15 @@ export default function RegistrationPage({ embedded = false, backTo: backToProp 
             value={form.plan_days}
             onChange={(e) => setField('plan_days', e.target.value)}
           >
-            <option value="30">30 days</option>
-            <option value="60">60 days</option>
-            <option value="90">90 days</option>
+            {planOptions.length === 0 ? (
+              <option value="">No plans configured</option>
+            ) : (
+              planOptions.map((p) => (
+                <option key={p.id} value={String(p.program_days)}>
+                  {p.name} ({p.program_days} days)
+                </option>
+              ))
+            )}
           </select>
         </div>
 

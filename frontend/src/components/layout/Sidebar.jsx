@@ -38,6 +38,8 @@ const NAV_ICONS = {
   'admin-pharmacy': Pill,
   'admin-inventory': Package,
   'admin-finance': Wallet,
+  'admin-fee-plans': Receipt,
+  'admin-salary': Wallet,
   'admin-visitors': DoorOpen,
   'admin-staff': UsersRound,
   'admin-staff-activity': ClipboardList,

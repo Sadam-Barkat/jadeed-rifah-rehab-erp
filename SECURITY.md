@@ -22,7 +22,7 @@ Update this file whenever a security item is implemented, partially applied, or 
 | 12 | Careful token/sensitive storage on client | Done | sessionStorage token (per-tab) | No shared-tab role takeover; no clinical notes stored |
 | 13 | Safe production errors | Done | `bootstrap/app.php` | API hides stack when `APP_DEBUG=false` |
 | 14 | No hard-delete of sensitive records | Done | patients archive; ledger void; staff deactivate | Patients soft-archive; account/petty/facility void; staff End employment → inactive + `staff_inactive_periods` (row kept; certificate OK; experience excludes gaps). Staff SMS delete is intentional permanent wipe of own messages only |
-| 15 | Audit log for important actions | Done | `Audit` + Settings page | login/logout, patient, admission, payment, void, archive, user deactivate/reactivate, discharge, settings, petty create/void, self profile update, audit CSV export |
+| 15 | Audit log for important actions | Done | `Audit` + Settings page | login/logout, patient, admission, payment, void, archive, user deactivate/reactivate (+canteen dues gate/notify), discharge (+plan/canteen clearance notify), settings, petty create/void, self profile update, audit CSV export, fee package create/update, plan extension request/approve/reject |
 
 ## Should
 
@@ -46,4 +46,4 @@ Update this file whenever a security item is implemented, partially applied, or 
 - Must remaining: 0 Todo / 0 In Progress (1 Later: HTTPS)
 - Should remaining: 0
 - Later: 3 (MFA, field encryption, anomaly alerts) + HTTPS
-- Last updated: 2026-11-25 (staff End/Reactivate + inactive periods; experience excludes gaps)
+- Last updated: 2026-12-05 (fee package + plan extension audit actions)

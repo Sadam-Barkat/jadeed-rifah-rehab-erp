@@ -97,9 +97,10 @@ class CanteenSaleController extends Controller
 
         if ($data['buyer_type'] === 'patient' && $patientId) {
             $patient = Patient::query()->find($patientId);
-            if ($patient) {
-                $buyerName = trim(($patient->first_name ?? '').' '.($patient->last_name ?? '')) ?: $buyerName;
+            if (! $patient || $patient->status !== 'admitted') {
+                return response()->json(['message' => 'Only admitted patients can be billed in canteen.'], 422);
             }
+            $buyerName = trim(($patient->first_name ?? '').' '.($patient->last_name ?? '')) ?: $buyerName;
         }
         if ($data['buyer_type'] === 'staff' && $staffUserId) {
             $staff = User::query()->find($staffUserId);
@@ -421,7 +422,9 @@ class CanteenSaleController extends Controller
             return response()->json(['data' => $rows]);
         }
 
-        $query = Patient::query()->orderByDesc('id');
+        $query = Patient::query()
+            ->where('status', 'admitted')
+            ->orderByDesc('id');
         if ($search !== '') {
             $query->where(function ($q) use ($search) {
                 $q->where('patient_code', 'like', "%{$search}%")

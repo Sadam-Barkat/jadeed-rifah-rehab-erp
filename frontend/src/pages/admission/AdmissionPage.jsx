@@ -30,6 +30,7 @@ export default function AdmissionPage() {
   const [saving, setSaving] = useState(false)
   const [patients, setPatients] = useState([])
   const [beds, setBeds] = useState([])
+  const [planOptions, setPlanOptions] = useState([])
   const [focusPatient, setFocusPatient] = useState(null)
   const [form, setForm] = useState({
     ...emptyForm,
@@ -38,6 +39,23 @@ export default function AdmissionPage() {
   })
 
   const backTo = location.state?.backTo || '/app/management?tab=patients&status=registered'
+
+  useEffect(() => {
+    let alive = true
+    async function loadPlans() {
+      try {
+        const res = await api('/fee-packages?status=active')
+        if (!alive) return
+        setPlanOptions(res.data || [])
+      } catch {
+        if (alive) setPlanOptions([])
+      }
+    }
+    loadPlans()
+    return () => {
+      alive = false
+    }
+  }, [])
 
   function setField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -246,16 +264,23 @@ export default function AdmissionPage() {
                 value={form.program_days}
                 onChange={(e) => {
                   const days = e.target.value
+                  const pkg = planOptions.find((p) => String(p.program_days) === String(days))
                   setForm((prev) => ({
                     ...prev,
                     program_days: days,
-                    package_name: `${days}-Day Program`,
+                    package_name: pkg?.name || `${days}-Day Program`,
                   }))
                 }}
               >
-                <option value="30">30 Days</option>
-                <option value="60">60 Days</option>
-                <option value="90">90 Days</option>
+                {planOptions.length === 0 ? (
+                  <option value={form.program_days}>{form.program_days} Days</option>
+                ) : (
+                  planOptions.map((p) => (
+                    <option key={p.id} value={String(p.program_days)}>
+                      {p.name} ({p.program_days} days)
+                    </option>
+                  ))
+                )}
               </select>
             </div>
 

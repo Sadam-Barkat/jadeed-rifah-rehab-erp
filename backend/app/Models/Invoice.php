@@ -14,6 +14,7 @@ class Invoice extends Model
         'patient_id',
         'fee_package_id',
         'fee_plan_id',
+        'plan_extension_id',
         'package_name',
         'program_days',
         'amount',
@@ -64,6 +65,11 @@ class Invoice extends Model
     public function feePlan(): BelongsTo
     {
         return $this->belongsTo(FeePlan::class);
+    }
+
+    public function planExtension(): BelongsTo
+    {
+        return $this->belongsTo(PlanExtension::class);
     }
 
     public function payments(): HasMany

@@ -66,7 +66,7 @@ class PatientController extends Controller
             'cnic_back' => SecureUpload::imageRules(true),
             'guardian_cnic_front' => SecureUpload::imageRules($hasGuardian),
             'guardian_cnic_back' => SecureUpload::imageRules($hasGuardian),
-            'plan_days' => ['required', Rule::in([30, 60, 90])],
+            'plan_days' => ['required', 'integer', 'min:1', 'max:730', 'exists:fee_packages,program_days'],
         ], SecureUpload::maxMessages([
             'cnic_front' => 'CNIC front image',
             'cnic_back' => 'CNIC back image',
@@ -346,7 +346,7 @@ class PatientController extends Controller
             'blood_group' => ['nullable', 'string', 'max:10'],
             'marital_status' => ['nullable', 'string', 'max:30'],
             'referral_source' => ['nullable', 'string', 'max:150'],
-            'plan_days' => ['nullable', Rule::in([30, 60, 90])],
+            'plan_days' => ['nullable', 'integer', 'min:1', 'max:730', 'exists:fee_packages,program_days'],
             'action_mode' => ['nullable', Rule::in(['register', 'admit'])],
             'guardian' => ['nullable', 'array'],
             'guardian.name' => ['required_with:guardian', 'string', 'max:150'],

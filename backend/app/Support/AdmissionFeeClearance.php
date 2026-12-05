@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Admission;
+use App\Models\CanteenSale;
 use App\Models\Invoice;
 use App\Models\Payment;
 use Illuminate\Support\Collection;
@@ -16,6 +17,12 @@ class AdmissionFeeClearance
      *   paid_amount: float,
      *   balance: float,
      *   pending_payment: bool,
+     *   plan_cleared: bool,
+     *   plan_block_reason: ?string,
+     *   canteen_balance: float,
+     *   canteen_unpaid_count: int,
+     *   canteen_cleared: bool,
+     *   canteen_block_reason: ?string,
      *   fee_cleared: bool,
      *   block_reason: ?string,
      *   invoices: list<array<string, mixed>>
@@ -42,14 +49,40 @@ class AdmissionFeeClearance
                 ->exists();
         }
 
-        $blockReason = null;
+        $planBlock = null;
         if ($invoices->isEmpty()) {
-            $blockReason = 'No fee invoice yet. Finance must create the invoice first.';
+            $planBlock = 'No plan fee invoice yet. Finance must create the invoice first.';
         } elseif ($pendingPayment) {
-            $blockReason = 'A payment is waiting for admin approval.';
+            $planBlock = 'A plan payment is waiting for admin approval.';
         } elseif ($balance > 0.009) {
-            $blockReason = 'Fee balance remaining: PKR '.number_format($balance, 0).'. Clear dues before discharge.';
+            $planBlock = 'Plan fee remaining: PKR '.number_format($balance, 0).'.';
         }
+
+        $canteenSales = CanteenSale::query()
+            ->where('buyer_type', 'patient')
+            ->where('patient_id', $admission->patient_id)
+            ->where('status', '!=', 'void')
+            ->where('payment_status', 'unpaid')
+            ->orderBy('id')
+            ->get(['id', 'sale_code', 'total_amount', 'paid_amount', 'payment_status']);
+
+        $canteenBalance = round((float) $canteenSales->sum(function (CanteenSale $s) {
+            $due = (float) $s->total_amount - (float) ($s->paid_amount ?: 0);
+
+            return max(0, $due);
+        }), 2);
+        $canteenCount = $canteenSales->count();
+
+        $canteenBlock = null;
+        if ($canteenBalance > 0.009 || $canteenCount > 0) {
+            $canteenBlock = 'Canteen due: PKR '.number_format(max($canteenBalance, 0), 0)
+                .' ('.$canteenCount.' unpaid sale'.($canteenCount === 1 ? '' : 's').').';
+        }
+
+        $reasons = array_values(array_filter([$planBlock, $canteenBlock]));
+        $blockReason = $reasons === []
+            ? null
+            : implode(' ', $reasons).' Clear all dues before discharge.';
 
         return [
             'invoice_count' => $invoices->count(),
@@ -57,6 +90,12 @@ class AdmissionFeeClearance
             'paid_amount' => $paid,
             'balance' => max(0, $balance),
             'pending_payment' => $pendingPayment,
+            'plan_cleared' => $planBlock === null,
+            'plan_block_reason' => $planBlock,
+            'canteen_balance' => max(0, $canteenBalance),
+            'canteen_unpaid_count' => $canteenCount,
+            'canteen_cleared' => $canteenBlock === null,
+            'canteen_block_reason' => $canteenBlock,
             'fee_cleared' => $blockReason === null,
             'block_reason' => $blockReason,
             'invoices' => $invoices->map(fn (Invoice $inv) => [

@@ -7,6 +7,7 @@ use App\Models\Admission;
 use App\Models\FeePackage;
 use App\Models\FeePlan;
 use App\Models\Invoice;
+use App\Models\PlanExtension;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -69,20 +70,17 @@ class InvoiceController extends Controller
         ]);
     }
 
-    /** Active admissions that still need a fee invoice / plan. */
+    /** Active admissions that still need a fee invoice / plan (initial or approved extension). */
     public function needingInvoice(Request $request): JsonResponse
     {
         $search = trim((string) $request->get('search', $request->get('q', '')));
 
-        $query = Admission::query()
-            ->with(['patient', 'bed.room'])
-            ->where('status', 'active')
-            ->whereDoesntHave('invoices', fn ($q) => $q->where('status', '!=', 'void'))
-            ->whereDoesntHave('feePlans', fn ($q) => $q->where('status', 'pending'))
-            ->latest('admitted_at');
+        $applySearch = function ($query) use ($search) {
+            if ($search === '') {
+                return $query;
+            }
 
-        if ($search !== '') {
-            $query->where(function ($q) use ($search) {
+            return $query->where(function ($q) use ($search) {
                 $q->where('admission_code', 'like', "%{$search}%")
                     ->orWhereHas('patient', function ($pq) use ($search) {
                         $pq->where('patient_code', 'like', "%{$search}%")
@@ -90,36 +88,93 @@ class InvoiceController extends Controller
                             ->orWhere('last_name', 'like', "%{$search}%");
                     });
             });
-        }
+        };
 
-        $rows = $query->limit(100)->get();
+        $initialQuery = Admission::query()
+            ->with(['patient', 'bed.room'])
+            ->where('status', 'active')
+            ->whereDoesntHave('invoices', fn ($q) => $q->where('status', '!=', 'void'))
+            ->whereDoesntHave('feePlans', fn ($q) => $q->where('status', 'pending'))
+            ->latest('admitted_at');
+        $applySearch($initialQuery);
+        $initialRows = $initialQuery->limit(100)->get();
+
         $packagesByDays = FeePackage::query()
             ->where('status', 'active')
             ->get()
             ->keyBy(fn (FeePackage $p) => (int) $p->program_days);
 
-        return response()->json([
-            'data' => $rows->map(function (Admission $a) use ($packagesByDays) {
-                $days = (int) ($a->program_days ?: $a->patient?->plan_days ?: 30);
-                $pkg = $packagesByDays->get($days);
+        $initial = $initialRows->map(function (Admission $a) use ($packagesByDays) {
+            $days = (int) ($a->program_days ?: $a->patient?->plan_days ?: 30);
+            $pkg = $packagesByDays->get($days);
 
-                return [
-                    'id' => $a->id,
-                    'admission_code' => $a->admission_code,
-                    'program_days' => $days,
-                    'package_name' => $pkg?->name ?? $a->package_name ?? ($days.'-Day Program'),
-                    'package_amount' => $pkg ? (float) $pkg->amount : null,
-                    'fee_package_id' => $pkg?->id,
-                    'admitted_at' => $a->admitted_at?->toDateTimeString(),
-                    'max_installments' => FeePlan::maxInstallments($days),
-                    'patient' => [
-                        'id' => $a->patient?->id,
-                        'patient_code' => $a->patient?->patient_code,
-                        'full_name' => $a->patient?->full_name,
-                        'plan_days' => $a->patient?->plan_days,
-                    ],
-                ];
-            })->values(),
+            return [
+                'id' => $a->id,
+                'admission_code' => $a->admission_code,
+                'billing_kind' => 'initial',
+                'plan_extension_id' => null,
+                'program_days' => $days,
+                'package_name' => $pkg?->name ?? $a->package_name ?? ($days.'-Day Program'),
+                'package_amount' => $pkg ? (float) $pkg->amount : null,
+                'fee_package_id' => $pkg?->id,
+                'admitted_at' => $a->admitted_at?->toDateTimeString(),
+                'max_installments' => FeePlan::maxInstallments($days),
+                'patient' => [
+                    'id' => $a->patient?->id,
+                    'patient_code' => $a->patient?->patient_code,
+                    'full_name' => $a->patient?->full_name,
+                    'plan_days' => $a->patient?->plan_days,
+                ],
+            ];
+        });
+
+        $extensionQuery = PlanExtension::query()
+            ->with(['admission.patient', 'feePackage'])
+            ->where('status', 'approved')
+            ->whereHas('admission', fn ($q) => $q->where('status', 'active'))
+            ->latest('id');
+
+        if ($search !== '') {
+            $extensionQuery->where(function ($q) use ($search) {
+                $q->where('extension_code', 'like', "%{$search}%")
+                    ->orWhere('package_name', 'like', "%{$search}%")
+                    ->orWhereHas('patient', function ($pq) use ($search) {
+                        $pq->where('patient_code', 'like', "%{$search}%")
+                            ->orWhere('first_name', 'like', "%{$search}%")
+                            ->orWhere('last_name', 'like', "%{$search}%");
+                    })
+                    ->orWhereHas('admission', function ($aq) use ($search) {
+                        $aq->where('admission_code', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        $extensions = $extensionQuery->limit(100)->get()->map(function (PlanExtension $ext) {
+            $a = $ext->admission;
+            $days = (int) $ext->add_program_days;
+
+            return [
+                'id' => $a?->id,
+                'admission_code' => $a?->admission_code,
+                'billing_kind' => 'extension',
+                'plan_extension_id' => $ext->id,
+                'program_days' => $days,
+                'package_name' => 'Extension · '.($ext->package_name ?: ($days.'-Day Program')),
+                'package_amount' => (float) $ext->amount,
+                'fee_package_id' => $ext->fee_package_id,
+                'admitted_at' => $a?->admitted_at?->toDateTimeString(),
+                'max_installments' => FeePlan::maxInstallments($days),
+                'patient' => [
+                    'id' => $a?->patient?->id,
+                    'patient_code' => $a?->patient?->patient_code,
+                    'full_name' => $a?->patient?->full_name,
+                    'plan_days' => $a?->patient?->plan_days,
+                ],
+            ];
+        });
+
+        return response()->json([
+            'data' => $initial->concat($extensions)->values(),
         ]);
     }
 
@@ -128,12 +183,13 @@ class InvoiceController extends Controller
         $data = $request->validate([
             'admission_id' => ['required', 'exists:admissions,id'],
             'fee_package_id' => ['nullable', 'exists:fee_packages,id'],
+            'plan_extension_id' => ['nullable', 'exists:plan_extensions,id'],
             'discount' => ['nullable', 'numeric', 'min:0'],
             'due_date' => ['nullable', 'date'],
             'notes' => ['nullable', 'string'],
             'amount' => ['nullable', 'numeric', 'min:0'],
             'package_name' => ['nullable', 'string', 'max:150'],
-            'program_days' => ['nullable', 'integer', 'in:30,60,90'],
+            'program_days' => ['nullable', 'integer', 'min:1', 'max:730'],
         ]);
 
         $admission = Admission::query()->with('patient')->findOrFail($data['admission_id']);
@@ -146,13 +202,27 @@ class InvoiceController extends Controller
             return response()->json(['message' => 'A pending installment request exists. Wait for admin approval.'], 422);
         }
 
-        if (Invoice::query()->where('admission_id', $admission->id)->where('status', '!=', 'void')->exists()) {
+        $extension = null;
+        if (! empty($data['plan_extension_id'])) {
+            $extension = PlanExtension::query()->findOrFail($data['plan_extension_id']);
+            if ((int) $extension->admission_id !== (int) $admission->id) {
+                return response()->json(['message' => 'Extension does not belong to this admission.'], 422);
+            }
+            if ($extension->status !== 'approved') {
+                return response()->json(['message' => 'Only approved extensions can be invoiced.'], 422);
+            }
+        } elseif (Invoice::query()->where('admission_id', $admission->id)->where('status', '!=', 'void')->exists()) {
             return response()->json(['message' => 'An invoice already exists for this admission.'], 422);
         }
 
         $days = (int) ($admission->program_days ?: $admission->patient?->plan_days ?: 30);
         $package = null;
-        if (! empty($data['fee_package_id'])) {
+        if ($extension) {
+            $days = (int) $extension->add_program_days;
+            $package = $extension->fee_package_id
+                ? FeePackage::query()->find($extension->fee_package_id)
+                : null;
+        } elseif (! empty($data['fee_package_id'])) {
             $package = FeePackage::query()->findOrFail($data['fee_package_id']);
         } else {
             $package = FeePackage::query()
@@ -165,7 +235,7 @@ class InvoiceController extends Controller
             return response()->json(['message' => 'Fee package for this plan is inactive.'], 422);
         }
 
-        $amount = (float) ($data['amount'] ?? $package?->amount ?? 0);
+        $amount = (float) ($data['amount'] ?? ($extension ? $extension->amount : null) ?? $package?->amount ?? 0);
         if ($amount <= 0) {
             return response()->json(['message' => 'No fee package amount found for this patient plan.'], 422);
         }
@@ -176,15 +246,18 @@ class InvoiceController extends Controller
         }
 
         $total = round($amount - $discount, 2);
+        $packageName = $data['package_name']
+            ?? ($extension ? ('Extension · '.($extension->package_name ?: ($days.'-Day Program'))) : null)
+            ?? $package?->name
+            ?? ($admission->package_name ?: ($days.'-Day Program'));
 
         $invoice = Invoice::query()->create([
             'invoice_code' => $this->nextCode(),
             'admission_id' => $admission->id,
             'patient_id' => $admission->patient_id,
-            'fee_package_id' => $package?->id,
-            'package_name' => $data['package_name']
-                ?? $package?->name
-                ?? ($admission->package_name ?: ($days.'-Day Program')),
+            'fee_package_id' => $package?->id ?? $extension?->fee_package_id,
+            'plan_extension_id' => $extension?->id,
+            'package_name' => $packageName,
             'program_days' => $data['program_days'] ?? $package?->program_days ?? $days,
             'amount' => $amount,
             'discount' => $discount,
@@ -199,6 +272,10 @@ class InvoiceController extends Controller
             'notes' => $data['notes'] ?? null,
             'created_by' => $request->user()->id,
         ])->load(['patient', 'admission', 'feePackage']);
+
+        if ($extension) {
+            $extension->update(['status' => 'invoiced']);
+        }
 
         return response()->json([
             'message' => 'Invoice created',

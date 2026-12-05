@@ -36,11 +36,7 @@ class DischargeController extends Controller
             ->where('status', 'active')
             ->whereHas('patient', fn ($q) => $q->where('status', 'admitted'))
             ->when($search !== '', function ($q) use ($search) {
-                $q->whereHas('patient', function ($pq) use ($search) {
-                    $pq->where('patient_code', 'like', "%{$search}%")
-                        ->orWhere('first_name', 'like', "%{$search}%")
-                        ->orWhere('last_name', 'like', "%{$search}%");
-                });
+                $q->whereHas('patient', fn ($pq) => $this->applyPatientSearch($pq, $search));
             })
             ->latest('admitted_at')
             ->limit(200)
@@ -75,11 +71,7 @@ class DischargeController extends Controller
             ->where('status', 'active')
             ->whereHas('patient', fn ($q) => $q->where('status', 'discharge_requested'))
             ->when($search !== '', function ($q) use ($search) {
-                $q->whereHas('patient', function ($pq) use ($search) {
-                    $pq->where('patient_code', 'like', "%{$search}%")
-                        ->orWhere('first_name', 'like', "%{$search}%")
-                        ->orWhere('last_name', 'like', "%{$search}%");
-                });
+                $q->whereHas('patient', fn ($pq) => $this->applyPatientSearch($pq, $search));
             })
             ->latest('updated_at')
             ->limit(100);
@@ -96,11 +88,7 @@ class DischargeController extends Controller
         $doneQuery = Discharge::query()
             ->with(['patient', 'admission.bed.room'])
             ->when($search !== '', function ($q) use ($search) {
-                $q->whereHas('patient', function ($pq) use ($search) {
-                    $pq->where('patient_code', 'like', "%{$search}%")
-                        ->orWhere('first_name', 'like', "%{$search}%")
-                        ->orWhere('last_name', 'like', "%{$search}%");
-                });
+                $q->whereHas('patient', fn ($pq) => $this->applyPatientSearch($pq, $search));
             })
             ->latest('discharged_at')
             ->limit(80);
@@ -175,11 +163,7 @@ class DischargeController extends Controller
         if ($search = trim((string) $request->get('search', ''))) {
             $query->where(function ($q) use ($search) {
                 $q->where('discharge_code', 'like', "%{$search}%")
-                    ->orWhereHas('patient', function ($pq) use ($search) {
-                        $pq->where('patient_code', 'like', "%{$search}%")
-                            ->orWhere('first_name', 'like', "%{$search}%")
-                            ->orWhere('last_name', 'like', "%{$search}%");
-                    });
+                    ->orWhereHas('patient', fn ($pq) => $this->applyPatientSearch($pq, $search));
             });
         }
 
@@ -230,10 +214,10 @@ class DischargeController extends Controller
             ], 422);
         }
 
-        // Discharge request reaches Admin only when fees are fully cleared.
+        // Discharge request reaches Admin only when plan + canteen dues are fully cleared.
         if ($block = AdmissionFeeClearance::assertCleared($admission)) {
             return response()->json([
-                'message' => $block.' Notify Finance to clear dues first.',
+                'message' => $block,
                 'code' => 'fee_not_cleared',
             ], 422);
         }
@@ -275,7 +259,7 @@ class DischargeController extends Controller
         ]);
     }
 
-    /** CP / MO asks Finance to clear dues before discharge (notification only). */
+    /** CP / MO asks Finance to clear plan dues before discharge (notification only). */
     public function notifyFinance(Request $request): JsonResponse
     {
         $request->user()?->loadMissing('role');
@@ -297,9 +281,9 @@ class DischargeController extends Controller
         }
 
         $fee = AdmissionFeeClearance::forAdmission($admission);
-        if ($fee['fee_cleared']) {
+        if ($fee['plan_cleared']) {
             return response()->json([
-                'message' => 'Fees are already cleared. You can request discharge.',
+                'message' => 'Plan fees are already cleared.',
             ], 422);
         }
 
@@ -310,13 +294,14 @@ class DischargeController extends Controller
         app(AppNotifier::class)->notifyRoleSlugs(
             ['finance'],
             'discharge.fee_clearance',
-            'Clear fee for discharge',
-            "Please clear fee for {$name}".($code ? " · {$code}" : '')." (balance PKR {$balance}). Needed for discharge.",
+            'Clear plan fee for discharge',
+            "Please clear plan fee for {$name}".($code ? " · {$code}" : '')." (balance PKR {$balance}). Needed for discharge.",
             '/app/fee-clearance/'.$admission->id,
             [
                 'patient_id' => $admission->patient_id,
                 'admission_id' => $admission->id,
                 'balance' => $fee['balance'],
+                'clearance_type' => 'plan',
             ],
             $request->user()->id,
         );
@@ -326,11 +311,71 @@ class DischargeController extends Controller
             'discharge',
             'admission',
             $admission->id,
-            "Asked Finance to clear fees for {$admission->admission_code}"
+            "Asked Finance to clear plan fees for {$admission->admission_code}"
         );
 
         return response()->json([
-            'message' => 'Finance notified to clear this patient fee.',
+            'message' => 'Finance notified to clear plan fee.',
+        ]);
+    }
+
+    /** CP / MO asks Canteen to clear unpaid khata before discharge. */
+    public function notifyCanteen(Request $request): JsonResponse
+    {
+        $request->user()?->loadMissing('role');
+        $slug = (string) ($request->user()?->role?->slug ?? '');
+        if (! in_array($slug, ['consultant-psychiatrist', 'medical-officer', 'doctor'], true)) {
+            return response()->json([
+                'message' => 'Only Consultant Psychiatrist or Medical Officer can send this notice.',
+            ], 403);
+        }
+
+        $data = $request->validate([
+            'admission_id' => ['required', 'exists:admissions,id'],
+        ]);
+
+        $admission = Admission::query()->with('patient')->findOrFail($data['admission_id']);
+
+        if ($admission->status !== 'active') {
+            return response()->json(['message' => 'Only active admissions can be notified.'], 422);
+        }
+
+        $fee = AdmissionFeeClearance::forAdmission($admission);
+        if ($fee['canteen_cleared']) {
+            return response()->json([
+                'message' => 'Canteen dues are already cleared.',
+            ], 422);
+        }
+
+        $name = $admission->patient?->full_name ?: 'Patient';
+        $code = $admission->patient?->patient_code ?: '';
+        $balance = number_format((float) $fee['canteen_balance'], 0);
+
+        app(AppNotifier::class)->notifyRoleSlugs(
+            ['canteen'],
+            'discharge.canteen_clearance',
+            'Clear canteen dues for discharge',
+            "Please clear canteen dues for {$name}".($code ? " · {$code}" : '')." (due PKR {$balance}). Needed for discharge.",
+            '/app/canteen?tab=khata&patient_id='.$admission->patient_id,
+            [
+                'patient_id' => $admission->patient_id,
+                'admission_id' => $admission->id,
+                'canteen_balance' => $fee['canteen_balance'],
+                'clearance_type' => 'canteen',
+            ],
+            $request->user()->id,
+        );
+
+        Audit::log(
+            'discharge.notify_canteen',
+            'discharge',
+            'admission',
+            $admission->id,
+            "Asked Canteen to clear dues for {$admission->admission_code}"
+        );
+
+        return response()->json([
+            'message' => 'Canteen notified to clear this patient dues.',
         ]);
     }
 
@@ -364,10 +409,11 @@ class DischargeController extends Controller
         $fee = AdmissionFeeClearance::forAdmission($admission);
         if (empty($data['fee_clearance_notes'])) {
             $data['fee_clearance_notes'] = sprintf(
-                'Total %s · Paid %s · Balance %s',
+                'Plan total %s · Paid %s · Plan balance %s · Canteen due %s',
                 number_format($fee['total_fee'], 0),
                 number_format($fee['paid_amount'], 0),
-                number_format($fee['balance'], 0)
+                number_format($fee['balance'], 0),
+                number_format($fee['canteen_balance'], 0)
             );
         }
 
@@ -471,6 +517,40 @@ class DischargeController extends Controller
             'discharged' => 'Discharged',
             default => 'Normal',
         };
+    }
+
+    /**
+     * Case-insensitive name/code search.
+     * Tokens match name-part prefixes (so "Ali" ≠ "Malik"); multi-word = all tokens.
+     */
+    private function applyPatientSearch($patientQuery, string $search): void
+    {
+        $term = preg_replace('/\s+/u', ' ', trim($search)) ?? '';
+        if ($term === '') {
+            return;
+        }
+
+        $tokens = preg_split('/\s+/u', mb_strtolower($term), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+
+        $patientQuery->where(function ($q) use ($term, $tokens) {
+            $q->where('patient_code', 'like', '%'.$term.'%');
+
+            if ($tokens === []) {
+                return;
+            }
+
+            // Every token must prefix first_name or last_name (case-insensitive).
+            // Avoids substring false hits like "Ali" ⊂ "Malik".
+            $q->orWhere(function ($nameQ) use ($tokens) {
+                foreach ($tokens as $token) {
+                    $like = $token.'%';
+                    $nameQ->where(function ($part) use ($like) {
+                        $part->whereRaw('LOWER(first_name) LIKE ?', [$like])
+                            ->orWhereRaw('LOWER(last_name) LIKE ?', [$like]);
+                    });
+                }
+            });
+        });
     }
 
     private function candidatePayload(Admission $admission): array

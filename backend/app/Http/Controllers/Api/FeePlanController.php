@@ -7,6 +7,7 @@ use App\Models\Admission;
 use App\Models\FeePackage;
 use App\Models\FeePlan;
 use App\Models\Invoice;
+use App\Models\PlanExtension;
 use App\Services\AppNotifier;
 use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
@@ -57,6 +58,7 @@ class FeePlanController extends Controller
         $data = $request->validate([
             'admission_id' => ['required', 'exists:admissions,id'],
             'fee_package_id' => ['nullable', 'exists:fee_packages,id'],
+            'plan_extension_id' => ['nullable', 'exists:plan_extensions,id'],
             'amount' => ['nullable', 'numeric', 'min:0'],
             'discount' => ['nullable', 'numeric', 'min:0'],
             'notes' => ['nullable', 'string'],
@@ -70,7 +72,20 @@ class FeePlanController extends Controller
             return response()->json(['message' => 'Only active admissions can request installments.'], 422);
         }
 
-        $programDays = (int) ($admission->program_days ?: 30);
+        $extension = null;
+        if (! empty($data['plan_extension_id'])) {
+            $extension = PlanExtension::query()->findOrFail($data['plan_extension_id']);
+            if ((int) $extension->admission_id !== (int) $admission->id) {
+                return response()->json(['message' => 'Extension does not belong to this admission.'], 422);
+            }
+            if ($extension->status !== 'approved') {
+                return response()->json(['message' => 'Only approved extensions can request installments.'], 422);
+            }
+        }
+
+        $programDays = $extension
+            ? (int) $extension->add_program_days
+            : (int) ($admission->program_days ?: 30);
         $max = FeePlan::maxInstallments($programDays);
         $count = (int) $data['installment_count'];
 
@@ -87,12 +102,16 @@ class FeePlanController extends Controller
             return response()->json(['message' => 'A pending installment request already exists for this admission.'], 422);
         }
 
-        if (Invoice::query()->where('admission_id', $admission->id)->where('status', '!=', 'void')->exists()) {
+        if (! $extension && Invoice::query()->where('admission_id', $admission->id)->where('status', '!=', 'void')->exists()) {
             return response()->json(['message' => 'Invoices already exist for this admission.'], 422);
         }
 
         $package = null;
-        if (! empty($data['fee_package_id'])) {
+        if ($extension) {
+            $package = $extension->fee_package_id
+                ? FeePackage::query()->find($extension->fee_package_id)
+                : null;
+        } elseif (! empty($data['fee_package_id'])) {
             $package = FeePackage::query()->findOrFail($data['fee_package_id']);
         } else {
             $package = FeePackage::query()
@@ -105,7 +124,7 @@ class FeePlanController extends Controller
             return response()->json(['message' => 'Fee package for this plan is inactive.'], 422);
         }
 
-        $amount = (float) ($data['amount'] ?? $package?->amount ?? 0);
+        $amount = (float) ($data['amount'] ?? ($extension ? $extension->amount : null) ?? $package?->amount ?? 0);
         if ($amount <= 0) {
             return response()->json(['message' => 'No fee package amount found for this patient plan.'], 422);
         }
@@ -126,12 +145,17 @@ class FeePlanController extends Controller
             $amounts = FeePlan::splitAmounts($total, $count);
         }
 
+        $packageName = $extension
+            ? ('Extension · '.($extension->package_name ?: ($programDays.'-Day Program')))
+            : ($package?->name ?? ($admission->package_name ?: ($programDays.'-Day Program')));
+
         $plan = FeePlan::query()->create([
             'plan_code' => $this->nextCode(),
             'admission_id' => $admission->id,
             'patient_id' => $admission->patient_id,
-            'fee_package_id' => $package?->id,
-            'package_name' => $package?->name ?? ($admission->package_name ?: ($programDays.'-Day Program')),
+            'fee_package_id' => $package?->id ?? $extension?->fee_package_id,
+            'plan_extension_id' => $extension?->id,
+            'package_name' => $packageName,
             'program_days' => $programDays,
             'amount' => $amount,
             'discount' => $discount,
@@ -187,8 +211,16 @@ class FeePlanController extends Controller
                     throw new \RuntimeException('Plan is no longer pending.');
                 }
 
-                if (Invoice::query()->where('admission_id', $plan->admission_id)->where('status', '!=', 'void')->exists()) {
+                if (! $plan->plan_extension_id
+                    && Invoice::query()->where('admission_id', $plan->admission_id)->where('status', '!=', 'void')->exists()) {
                     throw new \RuntimeException('Invoices already exist for this admission.');
+                }
+
+                if ($plan->plan_extension_id) {
+                    $ext = PlanExtension::query()->lockForUpdate()->find($plan->plan_extension_id);
+                    if (! $ext || $ext->status !== 'approved') {
+                        throw new \RuntimeException('Extension is not available for invoicing.');
+                    }
                 }
 
                 $amount = round((float) $plan->amount, 2);
@@ -224,6 +256,7 @@ class FeePlanController extends Controller
                         'patient_id' => $plan->patient_id,
                         'fee_package_id' => $plan->fee_package_id,
                         'fee_plan_id' => $plan->id,
+                        'plan_extension_id' => $plan->plan_extension_id,
                         'package_name' => $plan->package_name.' ('.($i + 1).'/'.$count.')',
                         'program_days' => $plan->program_days,
                         'amount' => $part,
@@ -250,6 +283,10 @@ class FeePlanController extends Controller
                     'reviewed_at' => now(),
                     'rejection_reason' => null,
                 ]);
+
+                if ($plan->plan_extension_id) {
+                    PlanExtension::query()->where('id', $plan->plan_extension_id)->update(['status' => 'invoiced']);
+                }
 
                 return $plan->load(['patient', 'admission', 'requester:id,name', 'reviewer:id,name', 'invoices']);
             });

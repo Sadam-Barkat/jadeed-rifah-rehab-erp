@@ -21,7 +21,6 @@ const FINANCE_TABS = [
   { to: '/app/billing?tab=fees', label: 'Fees & payments', match: 'fees' },
   { to: '/app/billing?tab=petty', label: 'Petty expenses', match: 'petty' },
   { to: '/app/billing?tab=bills', label: 'Facility bills', match: 'bills' },
-  { to: '/app/billing?tab=canteen', label: 'Canteen', match: 'canteen' },
   MONTHLY_REPORT_TAB,
 ]
 

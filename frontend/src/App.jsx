@@ -41,6 +41,8 @@ const UsersPage = lazy(() => import('./pages/users/UsersPage'))
 const StaffDetailPage = lazy(() => import('./pages/users/StaffDetailPage'))
 const ManagementPage = lazy(() => import('./pages/management/ManagementPage'))
 const AdminSectionPage = lazy(() => import('./pages/admin/AdminSectionPage'))
+const FeePlansAdminPage = lazy(() => import('./pages/admin/FeePlansAdminPage'))
+const AdminSalarySlipsPage = lazy(() => import('./pages/admin/AdminSalarySlipsPage'))
 const StaffActivityPage = lazy(() => import('./pages/admin/StaffActivityPage'))
 const ReportsPage = lazy(() => import('./pages/reports/ReportsPage'))
 const MonthlyReportPage = lazy(() => import('./pages/reports/MonthlyReportPage'))
@@ -81,6 +83,8 @@ export default function App() {
               <Route path="admin/pharmacy" element={<AdminSectionPage section="pharmacy" fallbackTitle="Dispenser overview" />} />
               <Route path="admin/inventory" element={<AdminSectionPage section="inventory" fallbackTitle="Inventory overview" />} />
               <Route path="admin/finance" element={<AdminSectionPage section="finance" fallbackTitle="Billing & finance overview" />} />
+              <Route path="admin/fee-plans" element={<FeePlansAdminPage />} />
+              <Route path="admin/salary-slips" element={<AdminSalarySlipsPage />} />
               <Route path="admin/visitors" element={<AdminSectionPage section="visitors" fallbackTitle="Visitors overview" />} />
               <Route path="admin/staff" element={<AdminSectionPage section="staff" fallbackTitle="Staff overview" />} />
               <Route path="admin/staff-activity" element={<StaffActivityPage />} />

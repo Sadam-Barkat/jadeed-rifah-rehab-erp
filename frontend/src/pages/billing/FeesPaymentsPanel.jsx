@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
@@ -8,10 +8,12 @@ import { isWithinUploadLimit, uploadTooLargeMessage } from '../../lib/uploadLimi
 import Button from '../../components/ui/Button'
 import Modal from '../../components/ui/Modal'
 import Pagination from '../../components/ui/Pagination'
+import ScrollSelect from '../../components/ui/ScrollSelect'
 import { SkeletonCards } from '../../components/ui/Skeleton'
 
 const FEES_TABS = [
   { id: 'create', label: 'Create Invoice' },
+  { id: 'extend', label: 'Plan extension' },
   { id: 'awaiting', label: 'Awaiting plan' },
   { id: 'pending', label: 'Payment pending' },
   { id: 'cleared', label: 'Cleared' },
@@ -19,7 +21,7 @@ const FEES_TABS = [
 
 const VALID_FEES = new Set(FEES_TABS.map((t) => t.id))
 const CARD_PAGE_SIZE = 12
-const SEARCHABLE_TABS = new Set(['awaiting', 'pending', 'cleared'])
+const SEARCHABLE_TABS = new Set(['extend', 'awaiting', 'pending', 'cleared'])
 
 const PAY_METHODS = [
   { value: 'cash', label: 'Cash' },
@@ -35,6 +37,12 @@ const emptyCreate = {
   discount: '0',
   mode: 'full',
   installment_count: '2',
+  notes: '',
+}
+
+const emptyExtend = {
+  admission_id: '',
+  fee_package_id: '',
   notes: '',
 }
 
@@ -114,6 +122,8 @@ export default function FeesPaymentsPanel() {
   const rawFees = searchParams.get('fees') || 'create'
   const feesTab = rawFees === 'collect' ? 'pending' : VALID_FEES.has(rawFees) ? rawFees : 'create'
   const focusPatientId = searchParams.get('patient_id') || ''
+  const focusPay = searchParams.get('pay') === '1'
+  const pendingFocusKeyRef = useRef('')
 
   function setFeesTab(id) {
     const next = new URLSearchParams(searchParams)
@@ -130,7 +140,11 @@ export default function FeesPaymentsPanel() {
   const [needing, setNeeding] = useState([])
   const [plans, setPlans] = useState([])
   const [invoices, setInvoices] = useState([])
+  const [eligible, setEligible] = useState([])
+  const [packages, setPackages] = useState([])
+  const [extensions, setExtensions] = useState([])
   const [createForm, setCreateForm] = useState(emptyCreate)
+  const [extendForm, setExtendForm] = useState(emptyExtend)
   const [splitAmounts, setSplitAmounts] = useState([])
   const [paymentForm, setPaymentForm] = useState(emptyPayment)
   const [saving, setSaving] = useState(false)
@@ -141,6 +155,10 @@ export default function FeesPaymentsPanel() {
 
   function setCreate(key, value) {
     setCreateForm((prev) => ({ ...prev, [key]: value }))
+  }
+
+  function setExtend(key, value) {
+    setExtendForm((prev) => ({ ...prev, [key]: value }))
   }
 
   function setPay(key, value) {
@@ -165,11 +183,26 @@ export default function FeesPaymentsPanel() {
       if (feesTab === 'create') {
         const needRes = await api('/invoices/needing')
         setNeeding(needRes.data || [])
+      } else if (feesTab === 'extend') {
+        const q = new URLSearchParams({ per_page: '50' })
+        if (debouncedSearch) q.set('search', debouncedSearch)
+        const [eligRes, pkgRes, extRes] = await Promise.all([
+          api('/plan-extensions/eligible'),
+          api('/fee-packages?status=active'),
+          api(`/plan-extensions?${q}`),
+        ])
+        setEligible(eligRes.data || [])
+        setPackages(pkgRes.data || [])
+        setExtensions(extRes.data || [])
       } else if (feesTab === 'awaiting') {
         const q = new URLSearchParams({ status: 'pending', per_page: '50' })
         if (debouncedSearch) q.set('search', debouncedSearch)
-        const res = await api(`/fee-plans?${q}`)
-        setPlans(res.data || [])
+        const [planRes, extRes] = await Promise.all([
+          api(`/fee-plans?${q}`),
+          api(`/plan-extensions?${q}`),
+        ])
+        setPlans(planRes.data || [])
+        setExtensions(extRes.data || [])
       } else if (feesTab === 'pending') {
         const q = new URLSearchParams({ fee_progress: '1', per_page: '50' })
         if (debouncedSearch) q.set('search', debouncedSearch)
@@ -205,15 +238,66 @@ export default function FeesPaymentsPanel() {
 
   useEffect(() => {
     if (feesTab !== 'create' || !focusPatientId || needing.length === 0) return
-    const match = needing.find((a) => String(a.patient?.id) === String(focusPatientId))
+    const match =
+      needing.find(
+        (a) =>
+          String(a.patient?.id) === String(focusPatientId) && a.billing_kind === 'extension'
+      ) || needing.find((a) => String(a.patient?.id) === String(focusPatientId))
     if (match) {
-      setCreateForm((prev) => ({ ...prev, admission_id: String(match.id) }))
+      setCreateForm((prev) => ({ ...prev, admission_id: needingKey(match) }))
     }
   }, [feesTab, focusPatientId, needing])
 
+  function needingKey(row) {
+    return `${row.id}:${row.plan_extension_id || 'initial'}`
+  }
+
   const selectedAdmission = useMemo(
-    () => needing.find((a) => String(a.id) === String(createForm.admission_id)),
+    () => needing.find((a) => needingKey(a) === String(createForm.admission_id)),
     [needing, createForm.admission_id]
+  )
+
+  const selectedExtendAdmission = useMemo(
+    () => eligible.find((a) => String(a.id) === String(extendForm.admission_id)),
+    [eligible, extendForm.admission_id]
+  )
+
+  const selectedExtendPackage = useMemo(
+    () => packages.find((p) => String(p.id) === String(extendForm.fee_package_id)),
+    [packages, extendForm.fee_package_id]
+  )
+
+  const needingOptions = useMemo(
+    () =>
+      needing.map((a) => ({
+        value: needingKey(a),
+        label: `${a.admission_code} · ${a.patient?.full_name || 'Patient'} · ${
+          a.billing_kind === 'extension' ? `Extension ${a.program_days}d` : `${a.program_days}d`
+        }`,
+      })),
+    [needing]
+  )
+
+  const eligibleOptions = useMemo(
+    () =>
+      eligible.map((a) => {
+        const base = `${a.admission_code} · ${a.patient?.full_name || 'Patient'} · ${a.program_days}d${a.label_extra || ''}`
+        return {
+          value: String(a.id),
+          label: a.can_extend === false && a.block_reason ? `${base} — ${a.block_reason}` : base,
+          disabled: a.can_extend === false,
+        }
+      }),
+    [eligible]
+  )
+
+  const packageOptions = useMemo(
+    () =>
+      packages.map((p) => ({
+        value: String(p.id),
+        label: `${p.name} · ${p.program_days}d · ${formatPkr(p.amount)}`,
+      })),
+    [packages]
   )
 
   const maxInstallments = selectedAdmission?.max_installments || 1
@@ -251,9 +335,41 @@ export default function FeesPaymentsPanel() {
     [patientGroups]
   )
 
-  const awaitingPage = useMemo(() => paginate(plans, page), [plans, page])
+  const awaitingItems = useMemo(() => {
+    const installmentRows = (plans || []).map((p) => ({
+      key: `fp-${p.id}`,
+      kind: 'installment',
+      code: p.plan_code,
+      patient: p.patient,
+      status: p.status,
+      total_amount: p.total_amount,
+      installment_count: p.installment_count,
+      installment_amounts: p.installment_amounts,
+      package_name: p.package_name,
+      program_days: p.program_days,
+    }))
+    const extensionRows = (extensions || []).map((row) => ({
+      key: `px-${row.id}`,
+      kind: 'extension',
+      code: row.extension_code,
+      patient: row.patient,
+      status: row.status,
+      total_amount: row.amount,
+      from_program_days: row.from_program_days,
+      to_program_days: row.to_program_days,
+      add_program_days: row.add_program_days,
+      package_name: row.package_name,
+    }))
+    return [...extensionRows, ...installmentRows]
+  }, [plans, extensions])
+
+  const awaitingPage = useMemo(() => paginate(awaitingItems, page), [awaitingItems, page])
   const pendingPage = useMemo(() => paginate(pendingGroups, page), [pendingGroups, page])
   const clearedPage = useMemo(() => paginate(patientGroups, page), [patientGroups, page])
+  const extensionsPage = useMemo(
+    () => paginate((extensions || []).filter((row) => row.status !== 'pending'), page),
+    [extensions, page]
+  )
 
   function openPay(inv, group = detailGroup) {
     const dueList = (group?.invoices || []).filter((row) => collectionOf(row) === 'due')
@@ -267,6 +383,33 @@ export default function FeesPaymentsPanel() {
     setPaymentForm({ ...emptyPayment })
     setPayOpen(true)
   }
+
+  useEffect(() => {
+    if (feesTab !== 'pending') {
+      pendingFocusKeyRef.current = ''
+      return
+    }
+    if (!focusPatientId || loading) return
+    if (pendingFocusKeyRef.current === String(focusPatientId)) return
+
+    const group = pendingGroups.find((g) => String(g.patient?.id) === String(focusPatientId))
+    if (!group) return
+
+    pendingFocusKeyRef.current = String(focusPatientId)
+    const dueList = (group.invoices || []).filter((row) => collectionOf(row) === 'due')
+    if (focusPay && dueList.length > 0) {
+      openPay(dueList[0], group)
+    } else {
+      setDetailGroup(group)
+    }
+
+    if (focusPay || focusPatientId) {
+      const next = new URLSearchParams(searchParams)
+      next.delete('pay')
+      next.delete('patient_id')
+      setSearchParams(next, { replace: true })
+    }
+  }, [feesTab, focusPatientId, focusPay, pendingGroups, loading, searchParams, setSearchParams])
 
   function togglePayInvoice(id) {
     const num = Number(id)
@@ -301,9 +444,12 @@ export default function FeesPaymentsPanel() {
     setSaving(true)
     try {
       const bodyBase = {
-        admission_id: Number(createForm.admission_id),
+        admission_id: Number(selectedAdmission.id),
         fee_package_id: selectedAdmission.fee_package_id
           ? Number(selectedAdmission.fee_package_id)
+          : null,
+        plan_extension_id: selectedAdmission.plan_extension_id
+          ? Number(selectedAdmission.plan_extension_id)
           : null,
         discount: Number(createForm.discount || 0),
         notes: createForm.notes || null,
@@ -333,6 +479,36 @@ export default function FeesPaymentsPanel() {
       }
     } catch (err) {
       toast.error(err.message || 'Failed to save')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleExtend(e) {
+    e.preventDefault()
+    if (!extendForm.admission_id) {
+      toast.error('Select an admitted patient')
+      return
+    }
+    if (!extendForm.fee_package_id) {
+      toast.error('Select an extension plan')
+      return
+    }
+    setSaving(true)
+    try {
+      const data = await api('/plan-extensions', {
+        method: 'POST',
+        body: {
+          admission_id: Number(extendForm.admission_id),
+          fee_package_id: Number(extendForm.fee_package_id),
+          notes: extendForm.notes || null,
+        },
+      })
+      toast.success(data.message || 'Extension request sent')
+      setExtendForm(emptyExtend)
+      setFeesTab('awaiting')
+    } catch (err) {
+      toast.error(err.message || 'Failed to send extension request')
     } finally {
       setSaving(false)
     }
@@ -417,20 +593,16 @@ export default function FeesPaymentsPanel() {
           </div>
           <div className="ui-field">
             <label htmlFor="fee_admission">Admission</label>
-            <select
+            <ScrollSelect
               id="fee_admission"
-              className="ui-select"
               required
+              searchable
+              preferDown
+              placeholder="Select admitted patient"
               value={createForm.admission_id}
-              onChange={(e) => setCreate('admission_id', e.target.value)}
-            >
-              <option value="">Select admitted patient</option>
-              {needing.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.admission_code} · {a.patient?.full_name} · {a.program_days}d
-                </option>
-              ))}
-            </select>
+              options={needingOptions}
+              onChange={(v) => setCreate('admission_id', v)}
+            />
           </div>
           <div className="ui-field">
             <label htmlFor="fee_plan_view">Patient plan</label>
@@ -529,38 +701,181 @@ export default function FeesPaymentsPanel() {
             <p className="panel-copy full">No admitted patients need an invoice.</p>
           ) : null}
         </form>
+      ) : feesTab === 'extend' ? (
+        <>
+          <form className="panel form-grid" onSubmit={handleExtend}>
+            <div className="panel-head full">
+              <h3>Request plan extension</h3>
+            </div>
+            <div className="ui-field">
+              <label htmlFor="ext_admission">Admission</label>
+              <ScrollSelect
+                id="ext_admission"
+                required
+                searchable
+                preferDown
+                placeholder="Select patient"
+                value={extendForm.admission_id}
+                options={eligibleOptions}
+                onChange={(v) => setExtend('admission_id', v)}
+              />
+            </div>
+            <div className="ui-field">
+              <label htmlFor="ext_package">Extension plan</label>
+              <ScrollSelect
+                id="ext_package"
+                required
+                searchable
+                preferDown
+                placeholder="Select plan"
+                value={extendForm.fee_package_id}
+                options={packageOptions}
+                onChange={(v) => setExtend('fee_package_id', v)}
+              />
+            </div>
+            <div className="ui-field">
+              <label htmlFor="ext_preview">After approve</label>
+              <input
+                id="ext_preview"
+                className="ui-input"
+                readOnly
+                value={
+                  selectedExtendAdmission && selectedExtendPackage
+                    ? `${selectedExtendAdmission.program_days}d → ${
+                        Number(selectedExtendAdmission.program_days) +
+                        Number(selectedExtendPackage.program_days)
+                      }d · ${formatPkr(selectedExtendPackage.amount)}`
+                    : '—'
+                }
+              />
+            </div>
+            <div className="ui-field full">
+              <label htmlFor="ext_notes">Notes</label>
+              <input
+                id="ext_notes"
+                className="ui-input"
+                value={extendForm.notes}
+                onChange={(e) => setExtend('notes', e.target.value)}
+              />
+            </div>
+            <div className="form-actions full">
+              <Button type="submit" disabled={saving || !eligible.length || !packages.length}>
+                {saving ? 'Sending…' : 'Send extension request'}
+              </Button>
+            </div>
+            {!eligible.length ? (
+              <p className="panel-copy full">No patients eligible for extension.</p>
+            ) : null}
+          </form>
+
+          {extensionsPage.total === 0 ? (
+            <section className="panel">
+              <p className="panel-copy">No extension requests yet.</p>
+            </section>
+          ) : (
+            <div className="scroll-panel entity-card-grid">
+              {extensionsPage.rows.map((row) => (
+                <article key={row.id} className="entity-card">
+                  <div className="entity-card-top">
+                    <div>
+                      <p className="entity-card-code">{row.extension_code}</p>
+                      <h3>{row.patient?.full_name || 'Patient'}</h3>
+                    </div>
+                    <span className="badge">{row.status}</span>
+                  </div>
+                  <dl className="entity-card-meta">
+                    <div>
+                      <dt>Plan</dt>
+                      <dd>
+                        {row.from_program_days}d → {row.to_program_days}d
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Fee</dt>
+                      <dd>
+                        {row.package_name} · {formatPkr(row.amount)}
+                      </dd>
+                    </div>
+                  </dl>
+                  {row.status === 'approved' ? (
+                    <div className="entity-card-actions">
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          const next = new URLSearchParams(searchParams)
+                          next.set('tab', 'fees')
+                          next.set('fees', 'create')
+                          if (row.patient?.id) next.set('patient_id', String(row.patient.id))
+                          setSearchParams(next, { replace: true })
+                        }}
+                      >
+                        Create fee
+                      </Button>
+                    </div>
+                  ) : null}
+                </article>
+              ))}
+            </div>
+          )}
+          <Pagination
+            page={extensionsPage.page}
+            lastPage={extensionsPage.lastPage}
+            onChange={setPage}
+          />
+        </>
       ) : feesTab === 'awaiting' ? (
         <>
           {awaitingPage.total === 0 ? (
             <section className="panel">
-              <p className="panel-copy">No pending installment requests.</p>
+              <p className="panel-copy">No requests awaiting approval.</p>
             </section>
           ) : (
             <div className="scroll-panel entity-card-grid">
               {awaitingPage.rows.map((p) => (
-                <article key={p.id} className="entity-card">
+                <article key={p.key} className="entity-card">
                   <div className="entity-card-top">
                     <div>
-                      <p className="entity-card-code">{p.plan_code}</p>
+                      <p className="entity-card-code">{p.code}</p>
                       <h3>{p.patient?.full_name || 'Patient'}</h3>
                     </div>
-                    <span className="badge">{p.status}</span>
+                    <span className="badge badge-ok fees-await-badge">
+                      {p.kind === 'extension' ? 'Extension pending' : 'Installments pending'}
+                    </span>
                   </div>
                   <dl className="entity-card-meta">
-                    <div>
-                      <dt>Total</dt>
-                      <dd>{formatPkr(p.total_amount)}</dd>
-                    </div>
-                    <div>
-                      <dt>Invoices</dt>
-                      <dd>{p.installment_count}</dd>
-                    </div>
-                    <div>
-                      <dt>Split</dt>
-                      <dd>
-                        {(p.installment_amounts || []).map((a) => formatPkr(a)).join(' / ') || '—'}
-                      </dd>
-                    </div>
+                    {p.kind === 'extension' ? (
+                      <>
+                        <div>
+                          <dt>Plan</dt>
+                          <dd>
+                            {p.from_program_days}d → {p.to_program_days}d (+{p.add_program_days})
+                          </dd>
+                        </div>
+                        <div>
+                          <dt>Package</dt>
+                          <dd>
+                            {p.package_name} · {formatPkr(p.total_amount)}
+                          </dd>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div>
+                          <dt>Total</dt>
+                          <dd>{formatPkr(p.total_amount)}</dd>
+                        </div>
+                        <div>
+                          <dt>Invoices</dt>
+                          <dd>{p.installment_count}</dd>
+                        </div>
+                        <div>
+                          <dt>Split</dt>
+                          <dd>
+                            {(p.installment_amounts || []).map((a) => formatPkr(a)).join(' / ') || '—'}
+                          </dd>
+                        </div>
+                      </>
+                    )}
                   </dl>
                 </article>
               ))}

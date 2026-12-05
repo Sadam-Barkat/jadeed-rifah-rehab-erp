@@ -11,7 +11,6 @@ use App\Support\Audit;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class AdmissionController extends Controller
@@ -58,7 +57,7 @@ class AdmissionController extends Controller
             'patient_id' => ['required', 'exists:patients,id'],
             'bed_id' => ['required', 'exists:beds,id'],
             'admitted_at' => ['nullable', 'date'],
-            'program_days' => ['required', Rule::in([30, 60, 90])],
+            'program_days' => ['required', 'integer', 'min:1', 'max:730', 'exists:fee_packages,program_days'],
             'package_name' => ['nullable', 'string', 'max:150'],
             'clinical_notes' => ['nullable', 'string'],
             'belongings_notes' => ['nullable', 'string'],

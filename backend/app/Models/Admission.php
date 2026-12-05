@@ -55,4 +55,9 @@ class Admission extends Model
     {
         return $this->hasMany(FeePlan::class);
     }
+
+    public function planExtensions(): HasMany
+    {
+        return $this->hasMany(PlanExtension::class);
+    }
 }

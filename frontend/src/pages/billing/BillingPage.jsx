@@ -10,7 +10,7 @@ import FeesPaymentsPanel from './FeesPaymentsPanel'
 import { currentYearMonthPlain } from '../../components/dashboard/DateRangeFilter'
 import '../pages.css'
 
-const VALID_TABS = new Set(['fees', 'petty', 'bills', 'canteen'])
+const VALID_TABS = new Set(['fees', 'petty', 'bills'])
 const CURRENT_YM = currentYearMonthPlain()
 
 const MONTH_OPTIONS = [
@@ -97,17 +97,6 @@ export default function BillingPage() {
   const [billReady, setBillReady] = useState(false)
   const [billTableLoading, setBillTableLoading] = useState(false)
 
-  const [canteenSummary, setCanteenSummary] = useState(null)
-  const [canteenRows, setCanteenRows] = useState([])
-  const [canteenYears, setCanteenYears] = useState([Number(CURRENT_YM.year)])
-  const [canteenYear, setCanteenYear] = useState(CURRENT_YM.year)
-  const [canteenMonth, setCanteenMonth] = useState(CURRENT_YM.month)
-  const [canteenDate, setCanteenDate] = useState('')
-  const [canteenSearch, setCanteenSearch] = useState('')
-  const [debouncedCanteenSearch, setDebouncedCanteenSearch] = useState('')
-  const [canteenReady, setCanteenReady] = useState(false)
-  const [canteenTableLoading, setCanteenTableLoading] = useState(false)
-
   function setPetty(key, value) {
     setPettyForm((prev) => ({ ...prev, [key]: value }))
   }
@@ -147,32 +136,6 @@ export default function BillingPage() {
     setBillTypesMeta(res.meta?.bill_types || [])
   }
 
-  function appendCanteenPeriod(params) {
-    if (canteenDate) {
-      params.set('date', canteenDate)
-      return
-    }
-    if (canteenYear) params.set('year', String(canteenYear))
-    if (canteenMonth) params.set('month', String(canteenMonth))
-  }
-
-  async function loadCanteen() {
-    const sumQ = new URLSearchParams()
-    appendCanteenPeriod(sumQ)
-    const salesQ = new URLSearchParams({ per_page: '50', page: '1' })
-    appendCanteenPeriod(salesQ)
-    if (debouncedCanteenSearch) salesQ.set('search', debouncedCanteenSearch)
-    const [sumRes, salesRes] = await Promise.all([
-      api(`/canteen-sales/summary?${sumQ}`),
-      api(`/canteen-sales?${salesQ}`),
-    ])
-    setCanteenSummary(sumRes.data || null)
-    setCanteenRows(salesRes.data || [])
-    if (Array.isArray(sumRes.data?.available_years) && sumRes.data.available_years.length) {
-      setCanteenYears(sumRes.data.available_years)
-    }
-  }
-
   useEffect(() => {
     const t = setTimeout(() => setDebouncedPettySearch(pettySearch.trim()), 350)
     return () => clearTimeout(t)
@@ -182,11 +145,6 @@ export default function BillingPage() {
     const t = setTimeout(() => setDebouncedBillSearch(billSearch.trim()), 350)
     return () => clearTimeout(t)
   }, [billSearch])
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedCanteenSearch(canteenSearch.trim()), 350)
-    return () => clearTimeout(t)
-  }, [canteenSearch])
 
   useEffect(() => {
     if (pageTab !== 'petty') return
@@ -215,20 +173,6 @@ export default function BillingPage() {
         setBillReady(true)
       })
   }, [pageTab, debouncedBillSearch, billTypeFilter, billYear, billMonth, billDateFilter])
-
-  useEffect(() => {
-    if (pageTab !== 'canteen') return
-    const firstLoad = !canteenReady
-    if (firstLoad) setLoading(true)
-    else setCanteenTableLoading(true)
-    loadCanteen()
-      .catch((err) => toast.error(err.message || 'Failed to load canteen'))
-      .finally(() => {
-        if (firstLoad) setLoading(false)
-        setCanteenTableLoading(false)
-        setCanteenReady(true)
-      })
-  }, [pageTab, debouncedCanteenSearch, canteenYear, canteenMonth, canteenDate])
 
   async function handlePetty(e) {
     e.preventDefault()
@@ -335,143 +279,12 @@ export default function BillingPage() {
             >
               Facility bills
             </button>
-            <button
-              type="button"
-              role="tab"
-              className={`page-tab ${pageTab === 'canteen' ? 'is-active' : ''}`}
-              aria-selected={pageTab === 'canteen'}
-              onClick={() => setPageTab('canteen')}
-            >
-              Canteen
-            </button>
           </div>
         </>
       ) : null}
 
       {loading ? (
         <SkeletonCards count={3} />
-      ) : pageTab === 'canteen' ? (
-        <>
-          {canteenSummary ? (
-            <div className="canteen-hisab no-print">
-              <div className="canteen-hisab-card">
-                <span>Bill due</span>
-                <strong>{formatPkr(canteenSummary.payable_total)}</strong>
-              </div>
-              <div className="canteen-hisab-card">
-                <span>Collected</span>
-                <strong>{formatPkr(canteenSummary.paid_total)}</strong>
-              </div>
-              <div className="canteen-hisab-card">
-                <span>Stock cost</span>
-                <strong>{formatPkr(canteenSummary.stock_cost)}</strong>
-              </div>
-              <div className="canteen-hisab-card">
-                <span>Sales</span>
-                <strong>{formatPkr(canteenSummary.sales_total)}</strong>
-              </div>
-              <div className="canteen-hisab-card is-profit">
-                <span>Canteen profit</span>
-                <strong>
-                  {formatPkr(Number(canteenSummary.sales_total || 0) - Number(canteenSummary.stock_cost || 0))}
-                </strong>
-              </div>
-            </div>
-          ) : null}
-
-          <section className="panel">
-            <div className="panel-head">
-              <h3>Canteen sales</h3>
-            </div>
-            <div className="list-toolbar petty-list-toolbar">
-              <select
-                className="ui-select"
-                value={canteenYear}
-                onChange={(e) => {
-                  setCanteenYear(e.target.value)
-                  setCanteenDate('')
-                }}
-                aria-label="Year"
-              >
-                <option value="">Year</option>
-                {canteenYears.map((y) => (
-                  <option key={y} value={String(y)}>{y}</option>
-                ))}
-              </select>
-              <select
-                className="ui-select"
-                value={canteenMonth}
-                onChange={(e) => {
-                  setCanteenMonth(e.target.value)
-                  setCanteenDate('')
-                }}
-                aria-label="Month"
-              >
-                <option value="">Month</option>
-                {MONTH_OPTIONS.map((m) => (
-                  <option key={m.value} value={m.value}>{m.label}</option>
-                ))}
-              </select>
-              <input
-                className="ui-input"
-                type="date"
-                value={canteenDate}
-                onChange={(e) => {
-                  setCanteenDate(e.target.value)
-                  if (e.target.value) {
-                    setCanteenYear('')
-                    setCanteenMonth('')
-                  }
-                }}
-                aria-label="Date"
-              />
-              <input
-                className="ui-input"
-                type="search"
-                value={canteenSearch}
-                onChange={(e) => setCanteenSearch(e.target.value)}
-                placeholder="Search buyer"
-                aria-label="Search canteen sales"
-              />
-            </div>
-            {canteenTableLoading ? (
-              <SkeletonCards count={2} />
-            ) : canteenRows.length === 0 ? (
-              <p className="panel-copy">No canteen sales in this period.</p>
-            ) : (
-              <div className="scroll-panel dash-scroll-panel">
-                <table className="data-table" style={{ minWidth: 0 }}>
-                  <thead>
-                    <tr>
-                      <th>Sale</th>
-                      <th>Buyer</th>
-                      <th>Type</th>
-                      <th>Amount</th>
-                      <th>Status</th>
-                      <th>Date</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {canteenRows.map((row) => (
-                      <tr key={row.id}>
-                        <td>{row.sale_code}</td>
-                        <td>{row.buyer_name}</td>
-                        <td>{row.buyer_type}</td>
-                        <td>{formatPkr(row.total_amount)}</td>
-                        <td>
-                          <span className={`badge ${row.payment_status === 'paid' ? 'badge-ok' : 'badge-warn'}`}>
-                            {row.payment_status === 'paid' ? 'Paid' : 'Unpaid'}
-                          </span>
-                        </td>
-                        <td>{row.sold_at ? String(row.sold_at).slice(0, 10) : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </>
       ) : pageTab === 'bills' ? (
         <>
           <form className="panel form-grid no-print" onSubmit={handleBill}>

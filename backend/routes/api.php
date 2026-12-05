@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\DoctorRoundController;
 use App\Http\Controllers\Api\FacilityBillController;
 use App\Http\Controllers\Api\FeePackageController;
 use App\Http\Controllers\Api\FeePlanController;
+use App\Http\Controllers\Api\PlanExtensionController;
 use App\Http\Controllers\Api\InventoryItemController;
 use App\Http\Controllers\Api\InventoryMovementController;
 use App\Http\Controllers\Api\InvoiceController;
@@ -32,6 +33,7 @@ use App\Http\Controllers\Api\PettyExpenseController;
 use App\Http\Controllers\Api\PsychologySessionController;
 use App\Http\Controllers\Api\MonthlyReportController;
 use App\Http\Controllers\Api\ReportController;
+use App\Http\Controllers\Api\SalarySlipController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\StaffActivityController;
 use App\Http\Controllers\Api\StockRequestController;
@@ -146,6 +148,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/discharges/board', [DischargeController::class, 'board']);
         Route::post('/discharges/request', [DischargeController::class, 'requestDischarge']);
         Route::post('/discharges/notify-finance', [DischargeController::class, 'notifyFinance']);
+        Route::post('/discharges/notify-canteen', [DischargeController::class, 'notifyCanteen']);
         Route::post('/discharges', [DischargeController::class, 'store']);
         Route::get('/discharges/{discharge}', [DischargeController::class, 'show']);
     });
@@ -194,9 +197,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/medicine-prescriptions/{medicinePrescription}/administer', [MedicinePrescriptionController::class, 'administer']);
     });
 
+    // Active fee plans for registration / admission / billing pickers
+    Route::get('/fee-packages', [FeePackageController::class, 'index']);
+
     Route::middleware('module:billing,accounts')->group(function () {
-        Route::get('/fee-packages', [FeePackageController::class, 'index']);
-        Route::post('/fee-packages', [FeePackageController::class, 'store']);
         Route::get('/invoices/needing', [InvoiceController::class, 'needingInvoice']);
         Route::get('/invoices', [InvoiceController::class, 'index']);
         Route::post('/invoices', [InvoiceController::class, 'store']);
@@ -207,13 +211,22 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/payments', [PaymentController::class, 'index']);
         Route::post('/payments', [PaymentController::class, 'store']);
         Route::get('/payments/{payment}', [PaymentController::class, 'show']);
+        Route::get('/plan-extensions/eligible', [PlanExtensionController::class, 'eligible']);
+        Route::get('/plan-extensions', [PlanExtensionController::class, 'index']);
+        Route::post('/plan-extensions', [PlanExtensionController::class, 'store']);
+        Route::get('/plan-extensions/{planExtension}', [PlanExtensionController::class, 'show']);
     });
 
     Route::middleware('admin')->group(function () {
+        Route::post('/fee-packages', [FeePackageController::class, 'store']);
+        Route::put('/fee-packages/{feePackage}', [FeePackageController::class, 'update']);
         Route::post('/fee-plans/{feePlan}/approve', [FeePlanController::class, 'approve']);
         Route::post('/fee-plans/{feePlan}/reject', [FeePlanController::class, 'reject']);
         Route::post('/payments/{payment}/approve', [PaymentController::class, 'approve']);
         Route::post('/payments/{payment}/reject', [PaymentController::class, 'reject']);
+        Route::get('/admin/plan-extensions', [PlanExtensionController::class, 'index']);
+        Route::post('/plan-extensions/{planExtension}/approve', [PlanExtensionController::class, 'approve']);
+        Route::post('/plan-extensions/{planExtension}/reject', [PlanExtensionController::class, 'reject']);
         Route::post('/stock-requests/{stockRequest}/approve-purchase', [StockRequestController::class, 'approvePurchase']);
         Route::post('/stock-requests/{stockRequest}/confirm-bill', [StockRequestController::class, 'confirmBill']);
         Route::post('/stock-requests/{stockRequest}/reject', [StockRequestController::class, 'reject']);
@@ -276,6 +289,16 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/facility-bills', [FacilityBillController::class, 'store']);
     });
 
+    // Salary slips — Admin only.
+    Route::middleware('module:admin-salary')->group(function () {
+        Route::get('/salary-slips', [SalarySlipController::class, 'index']);
+        Route::post('/salary-slips/generate', [SalarySlipController::class, 'generate']);
+        Route::get('/salary-slips/{salarySlip}', [SalarySlipController::class, 'show']);
+        Route::put('/salary-slips/{salarySlip}', [SalarySlipController::class, 'update']);
+        Route::post('/salary-slips/{salarySlip}/pay', [SalarySlipController::class, 'markPaid']);
+        Route::post('/salary-slips/{salarySlip}/void', [SalarySlipController::class, 'void']);
+    });
+
     // Void only for admin (finance staff cannot delete/void entries).
     Route::middleware('module:admin-finance')->group(function () {
         Route::post('/petty-expenses/{pettyExpense}/void', [PettyExpenseController::class, 'void']);
@@ -305,6 +328,8 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::middleware(['module:users', 'admin'])->group(function () {
         Route::delete('/users/{user}', [UserController::class, 'destroy']);
+        Route::get('/users/{user}/canteen-clearance', [UserController::class, 'canteenClearance']);
+        Route::post('/users/{user}/notify-canteen', [UserController::class, 'notifyCanteen']);
         Route::post('/users/{user}/deactivate', [UserController::class, 'deactivate']);
         Route::post('/users/{user}/reactivate', [UserController::class, 'reactivate']);
     });
