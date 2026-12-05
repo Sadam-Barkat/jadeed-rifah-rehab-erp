@@ -51,7 +51,6 @@ const emptyRound = {
   vitals_summary: '',
   findings: '',
   orders: '',
-  next_review_at: '',
 }
 
 const emptyRxLine = () => ({
@@ -329,7 +328,6 @@ export default function DoctorsPage() {
           vitals_summary: roundForm.vitals_summary || null,
           findings: roundForm.findings || null,
           orders: roundForm.orders || null,
-          next_review_at: roundForm.next_review_at || null,
           status: 'completed',
         },
       })
@@ -822,10 +820,6 @@ export default function DoctorsPage() {
               </select>
             </div>
             <div className="ui-field">
-              <label htmlFor="next_review_at">Next review</label>
-              <input id="next_review_at" type="datetime-local" className="ui-input" value={roundForm.next_review_at} onChange={(e) => setRoundField('next_review_at', e.target.value)} />
-            </div>
-            <div className="ui-field full">
               <label htmlFor="vitals_summary">Observations summary</label>
               <input id="vitals_summary" className="ui-input" value={roundForm.vitals_summary} onChange={(e) => setRoundField('vitals_summary', e.target.value)} />
             </div>

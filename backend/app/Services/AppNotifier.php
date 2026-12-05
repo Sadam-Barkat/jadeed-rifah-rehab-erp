@@ -27,6 +27,8 @@ class AppNotifier
         'pharmacy' => 'Dispenser',
         'inventory' => 'Inventory',
         'inventory-manager' => 'Inventory',
+        'cook' => 'Kitchen',
+        'canteen' => 'Canteen',
         'clinical-psychologist' => 'Psychology',
         'psychology' => 'Psychology',
         'maulana' => 'Spiritual',

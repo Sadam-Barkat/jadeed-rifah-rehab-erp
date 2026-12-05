@@ -6,14 +6,23 @@ import { MODULES } from '../../data/modules'
 import { isClinicalDoctor } from '../../lib/clinicalDoctors'
 import { ROLE_HOME_PATH } from '../../lib/roleHomes'
 import NotificationBell from './NotificationBell'
+import MessagesIcon from './MessagesIcon'
 import ProfileEditModal from './ProfileEditModal'
 import ThemeSettingsModal from './ThemeSettingsModal'
 import './layout.css'
+
+const MONTHLY_REPORT_TAB = {
+  to: '/app/monthly-report',
+  label: 'Monthly report',
+  match: 'monthly-report',
+}
 
 const FINANCE_TABS = [
   { to: '/app/billing?tab=fees', label: 'Fees & payments', match: 'fees' },
   { to: '/app/billing?tab=petty', label: 'Petty expenses', match: 'petty' },
   { to: '/app/billing?tab=bills', label: 'Facility bills', match: 'bills' },
+  { to: '/app/billing?tab=canteen', label: 'Canteen', match: 'canteen' },
+  MONTHLY_REPORT_TAB,
 ]
 
 const RECEPTION_TABS = [
@@ -21,32 +30,52 @@ const RECEPTION_TABS = [
   { to: '/app/reception?tab=pending', label: 'Pending', match: 'pending' },
   { to: '/app/reception?tab=assign', label: 'Assign bed', match: 'assign' },
   { to: '/app/reception?tab=admitted', label: 'Admitted', match: 'admitted' },
+  MONTHLY_REPORT_TAB,
 ]
 
 const GATE_TABS = [
   { to: '/app/visitors?tab=attendance', label: 'Staff Attendance', match: 'attendance' },
   { to: '/app/visitors?tab=visitors', label: 'Visitors', match: 'visitors' },
+  MONTHLY_REPORT_TAB,
 ]
 
 const INVENTORY_TABS = [
   { to: '/app/inventory?tab=use', label: 'Use Stock', match: 'use' },
-  { to: '/app/inventory?tab=receive', label: 'Receive Stock', match: 'receive' },
+  { to: '/app/inventory?tab=receive', label: 'Request stock', match: 'receive' },
   { to: '/app/inventory?tab=levels', label: 'Stock Levels', match: 'levels' },
   { to: '/app/inventory?tab=discard', label: 'Discard', match: 'discard' },
+  MONTHLY_REPORT_TAB,
+]
+
+/** Cook: kitchen add + use only — not full inventory tabs. */
+const COOK_TABS = [
+  { to: '/app/inventory?tab=use', label: 'Use kitchen', match: 'use' },
+  { to: '/app/inventory?tab=receive', label: 'Request kitchen', match: 'receive' },
+  MONTHLY_REPORT_TAB,
+]
+
+const CANTEEN_TABS = [
+  { to: '/app/canteen?tab=sale', label: 'Sale', match: 'sale' },
+  { to: '/app/canteen?tab=khata', label: 'Khata', match: 'khata' },
+  { to: '/app/canteen?tab=levels', label: 'Stock levels', match: 'levels' },
+  { to: '/app/canteen?tab=receive', label: 'Request stock', match: 'receive' },
+  MONTHLY_REPORT_TAB,
 ]
 
 const DISPENSER_TABS = [
   { to: '/app/pharmacy?tab=prescriptions', label: 'Prescriptions', match: 'prescriptions' },
   { to: '/app/pharmacy?tab=drafts', label: 'Drafts', match: 'drafts' },
-  { to: '/app/pharmacy?tab=receive', label: 'Receive Stock', match: 'receive' },
+  { to: '/app/pharmacy?tab=receive', label: 'Request stock', match: 'receive' },
   { to: '/app/pharmacy?tab=levels', label: 'Stock Levels', match: 'levels' },
   { to: '/app/pharmacy?tab=expired', label: 'Expired', match: 'expired' },
+  MONTHLY_REPORT_TAB,
 ]
 
 const NURSE_TABS = [
   { to: '/app/nursing?tab=slips', label: 'Medicine slips', match: 'slips' },
   { to: '/app/nursing?tab=given', label: 'Given', match: 'given' },
   { to: '/app/nursing?tab=vitals', label: 'Vitals', match: 'vitals' },
+  MONTHLY_REPORT_TAB,
 ]
 
 const DOCTOR_TABS = [
@@ -54,6 +83,13 @@ const DOCTOR_TABS = [
   { to: '/app/doctors?tab=prescribe', label: 'Prescribe', match: 'prescribe' },
   { to: '/app/doctors?tab=rounds', label: 'Rounds', match: 'rounds' },
 ]
+
+/** CP / MO — request discharge (Admin confirms). */
+const CP_DISCHARGE_TAB = {
+  to: '/app/discharge?stage=patients',
+  label: 'Discharge',
+  match: 'discharge',
+}
 
 function initials(name) {
   const parts = String(name || '').trim().split(/\s+/).filter(Boolean)
@@ -95,14 +131,33 @@ export default function RoleTopNav({ onLogoutClick }) {
   const isGate = user?.role_slug === 'gatekeeper'
   const isInventoryManager = user?.role_slug === 'inventory-manager'
   const isCook = user?.role_slug === 'cook'
+  const isCanteen = user?.role_slug === 'canteen'
   const isDispenser = user?.role_slug === 'dispenser' || user?.role_slug === 'pharmacist'
   const isNurse = user?.role_slug === 'nurse'
   const isDoctor = isClinicalDoctor(user)
+  const canRequestDischarge =
+    user?.role_slug === 'consultant-psychiatrist'
+    || user?.role_slug === 'medical-officer'
+    || user?.role_slug === 'doctor'
+  const doctorTabs = useMemo(() => {
+    if (!isDoctor) return []
+    const base = canRequestDischarge ? [...DOCTOR_TABS, CP_DISCHARGE_TAB] : [...DOCTOR_TABS]
+    return [...base, MONTHLY_REPORT_TAB]
+  }, [isDoctor, canRequestDischarge])
   const isPsychologist = user?.role_slug === 'clinical-psychologist'
   const isMaulana = user?.role_slug === 'maulana'
+  const psychTabs = useMemo(() => {
+    if (!isPsychologist && !isMaulana) return []
+    const home = isPsychologist ? '/app/psychology' : '/app/maulana'
+    const label = isPsychologist ? 'Psychology' : 'Spiritual guidance'
+    return [
+      { to: home, label, match: isPsychologist ? 'psychology' : 'spiritual' },
+      MONTHLY_REPORT_TAB,
+    ]
+  }, [isPsychologist, isMaulana])
   const items = useMemo(
-    () => (isFinance || isReception || isGate || isInventoryManager || isCook || isDispenser || isNurse || isDoctor || isPsychologist || isMaulana ? [] : navItemsForUser(user)),
-    [isFinance, isReception, isGate, isInventoryManager, isCook, isDispenser, isNurse, isDoctor, isPsychologist, isMaulana, user]
+    () => (isFinance || isReception || isGate || isInventoryManager || isCook || isCanteen || isDispenser || isNurse || isDoctor || isPsychologist || isMaulana ? [] : navItemsForUser(user)),
+    [isFinance, isReception, isGate, isInventoryManager, isCook, isCanteen, isDispenser, isNurse, isDoctor, isPsychologist, isMaulana, user]
   )
 
   useEffect(() => {
@@ -127,6 +182,11 @@ export default function RoleTopNav({ onLogoutClick }) {
     ? rawInventoryTab
     : 'use'
   const onInventory = location.pathname.startsWith('/app/inventory')
+  const rawCanteenTab = params.get('tab') || 'sale'
+  const canteenTab = CANTEEN_TABS.some((tab) => tab.match === rawCanteenTab)
+    ? rawCanteenTab
+    : 'sale'
+  const onCanteen = location.pathname.startsWith('/app/canteen')
   const rawPharmacyTab = params.get('tab') || 'prescriptions'
   const pharmacyTab = DISPENSER_TABS.some((tab) => tab.match === rawPharmacyTab)
     ? rawPharmacyTab
@@ -138,6 +198,10 @@ export default function RoleTopNav({ onLogoutClick }) {
   const rawDoctorTab = params.get('tab') || 'vitals'
   const doctorTab = DOCTOR_TABS.some((tab) => tab.match === rawDoctorTab) ? rawDoctorTab : 'vitals'
   const onDoctors = location.pathname.startsWith('/app/doctors')
+  const onDischarge = location.pathname.startsWith('/app/discharge')
+  const onMonthlyReport = location.pathname.startsWith('/app/monthly-report')
+  const onPsychology = location.pathname.startsWith('/app/psychology')
+  const onMaulana = location.pathname.startsWith('/app/maulana')
 
   return (
     <>
@@ -145,7 +209,7 @@ export default function RoleTopNav({ onLogoutClick }) {
         <div className="role-nav-brand">
           <img
             className="brand-logo role-nav-logo"
-            src="/brand/jadeed-logo.png?v=6"
+            src="/brand/jadeed-logo.png?v=7"
             alt="Jadeed Rifah"
           />
           <div className="role-nav-brand-text">
@@ -157,7 +221,10 @@ export default function RoleTopNav({ onLogoutClick }) {
         <nav className="role-nav-tabs" aria-label="Staff sections">
           {isFinance
             ? FINANCE_TABS.map((tab) => {
-                const active = onBilling && financeTab === tab.match
+                const active =
+                  tab.match === 'monthly-report'
+                    ? onMonthlyReport
+                    : onBilling && financeTab === tab.match
                 return (
                   <NavLink
                     key={tab.match}
@@ -170,7 +237,10 @@ export default function RoleTopNav({ onLogoutClick }) {
               })
             : isReception
               ? RECEPTION_TABS.map((tab) => {
-                  const active = onReception && receptionTab === tab.match
+                  const active =
+                    tab.match === 'monthly-report'
+                      ? onMonthlyReport
+                      : onReception && receptionTab === tab.match
                   return (
                     <NavLink
                       key={tab.match}
@@ -183,7 +253,10 @@ export default function RoleTopNav({ onLogoutClick }) {
                 })
               : isGate
                 ? GATE_TABS.map((tab) => {
-                    const active = onGate && gateTab === tab.match
+                    const active =
+                      tab.match === 'monthly-report'
+                        ? onMonthlyReport
+                        : onGate && gateTab === tab.match
                     return (
                       <NavLink
                         key={tab.match}
@@ -196,7 +269,10 @@ export default function RoleTopNav({ onLogoutClick }) {
                   })
                 : isInventoryManager
                   ? INVENTORY_TABS.map((tab) => {
-                      const active = onInventory && inventoryTab === tab.match
+                      const active =
+                        tab.match === 'monthly-report'
+                          ? onMonthlyReport
+                          : onInventory && inventoryTab === tab.match
                       return (
                         <NavLink
                           key={tab.match}
@@ -207,9 +283,44 @@ export default function RoleTopNav({ onLogoutClick }) {
                         </NavLink>
                       )
                     })
+                  : isCook
+                    ? COOK_TABS.map((tab) => {
+                        const active =
+                          tab.match === 'monthly-report'
+                            ? onMonthlyReport
+                            : onInventory && inventoryTab === tab.match
+                        return (
+                          <NavLink
+                            key={tab.match}
+                            to={tab.to}
+                            className={`role-nav-tab${active ? ' is-active' : ''}`}
+                          >
+                            {tab.label}
+                          </NavLink>
+                        )
+                      })
+                  : isCanteen
+                    ? CANTEEN_TABS.map((tab) => {
+                        const active =
+                          tab.match === 'monthly-report'
+                            ? onMonthlyReport
+                            : onCanteen && canteenTab === tab.match
+                        return (
+                          <NavLink
+                            key={tab.match}
+                            to={tab.to}
+                            className={`role-nav-tab${active ? ' is-active' : ''}`}
+                          >
+                            {tab.label}
+                          </NavLink>
+                        )
+                      })
                   : isDispenser
                     ? DISPENSER_TABS.map((tab) => {
-                        const active = onPharmacy && pharmacyTab === tab.match
+                        const active =
+                          tab.match === 'monthly-report'
+                            ? onMonthlyReport
+                            : onPharmacy && pharmacyTab === tab.match
                         return (
                           <NavLink
                             key={tab.match}
@@ -222,7 +333,10 @@ export default function RoleTopNav({ onLogoutClick }) {
                       })
                     : isNurse
                       ? NURSE_TABS.map((tab) => {
-                          const active = onNursing && nurseTab === tab.match
+                          const active =
+                            tab.match === 'monthly-report'
+                              ? onMonthlyReport
+                              : onNursing && nurseTab === tab.match
                           return (
                             <NavLink
                               key={tab.match}
@@ -234,8 +348,13 @@ export default function RoleTopNav({ onLogoutClick }) {
                           )
                         })
                       : isDoctor
-                        ? DOCTOR_TABS.map((tab) => {
-                            const active = onDoctors && doctorTab === tab.match
+                        ? doctorTabs.map((tab) => {
+                            const active =
+                              tab.match === 'monthly-report'
+                                ? onMonthlyReport
+                                : tab.match === 'discharge'
+                                  ? onDischarge
+                                  : onDoctors && doctorTab === tab.match
                             return (
                               <NavLink
                                 key={tab.match}
@@ -247,7 +366,23 @@ export default function RoleTopNav({ onLogoutClick }) {
                             )
                           })
                         : isPsychologist || isMaulana
-                          ? null
+                          ? psychTabs.map((tab) => {
+                              const active =
+                                tab.match === 'monthly-report'
+                                  ? onMonthlyReport
+                                  : tab.match === 'psychology'
+                                    ? onPsychology
+                                    : onMaulana
+                              return (
+                                <NavLink
+                                  key={tab.match}
+                                  to={tab.to}
+                                  className={`role-nav-tab${active ? ' is-active' : ''}`}
+                                >
+                                  {tab.label}
+                                </NavLink>
+                              )
+                            })
                           : items.map((item) => (
                               <NavLink
                                 key={item.id}
@@ -260,6 +395,7 @@ export default function RoleTopNav({ onLogoutClick }) {
         </nav>
 
         <div className="role-nav-right">
+          <MessagesIcon />
           <NotificationBell />
           <div className="role-nav-category" title={user?.role || ''}>
             <span className="role-nav-category-label">Staff</span>

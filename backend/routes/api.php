@@ -6,6 +6,8 @@ use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BedController;
+use App\Http\Controllers\Api\CanteenItemController;
+use App\Http\Controllers\Api\CanteenSaleController;
 use App\Http\Controllers\Api\DischargeController;
 use App\Http\Controllers\Api\DoctorController;
 use App\Http\Controllers\Api\DoctorRoundController;
@@ -28,8 +30,12 @@ use App\Http\Controllers\Api\PatientController;
 use App\Http\Controllers\Api\PaymentController;
 use App\Http\Controllers\Api\PettyExpenseController;
 use App\Http\Controllers\Api\PsychologySessionController;
+use App\Http\Controllers\Api\MonthlyReportController;
 use App\Http\Controllers\Api\ReportController;
 use App\Http\Controllers\Api\SettingController;
+use App\Http\Controllers\Api\StaffActivityController;
+use App\Http\Controllers\Api\StockRequestController;
+use App\Http\Controllers\Api\DirectMessageController;
 use App\Http\Controllers\Api\TreatmentPlanController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\VisitorLogController;
@@ -54,6 +60,16 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/notifications/medicine-receipts/{movement}', [NotificationController::class, 'medicineReceipt']);
     Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
     Route::post('/notifications/{notification}/read', [NotificationController::class, 'markRead']);
+
+    Route::get('/messages/contacts', [DirectMessageController::class, 'contacts']);
+    Route::get('/messages/inbox', [DirectMessageController::class, 'inbox']);
+    Route::get('/messages/unread-count', [DirectMessageController::class, 'unreadCount']);
+    Route::post('/messages/read-all', [DirectMessageController::class, 'readAll']);
+    Route::get('/messages/with/{user}', [DirectMessageController::class, 'thread']);
+    Route::get('/messages/with/{user}/mine', [DirectMessageController::class, 'myMessagesForPeer']);
+    Route::delete('/messages/with/{user}/mine', [DirectMessageController::class, 'destroyMineForPeer']);
+    Route::post('/messages', [DirectMessageController::class, 'store']);
+    Route::delete('/messages/{directMessage}', [DirectMessageController::class, 'destroy']);
 
     Route::middleware('module:registration,patients,admission')->group(function () {
         Route::get('/patients/check-duplicate', [PatientController::class, 'checkDuplicate']);
@@ -121,9 +137,15 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/treatment-plans/{treatmentPlan}', [TreatmentPlanController::class, 'update']);
     });
 
+    Route::middleware('module:discharge,admission,patients,billing,admin-finance')->group(function () {
+        Route::get('/discharges/clearance/{admission}', [DischargeController::class, 'clearance']);
+    });
+
     Route::middleware('module:discharge,admission,patients')->group(function () {
         Route::get('/discharges', [DischargeController::class, 'index']);
+        Route::get('/discharges/board', [DischargeController::class, 'board']);
         Route::post('/discharges/request', [DischargeController::class, 'requestDischarge']);
+        Route::post('/discharges/notify-finance', [DischargeController::class, 'notifyFinance']);
         Route::post('/discharges', [DischargeController::class, 'store']);
         Route::get('/discharges/{discharge}', [DischargeController::class, 'show']);
     });
@@ -192,6 +214,21 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/fee-plans/{feePlan}/reject', [FeePlanController::class, 'reject']);
         Route::post('/payments/{payment}/approve', [PaymentController::class, 'approve']);
         Route::post('/payments/{payment}/reject', [PaymentController::class, 'reject']);
+        Route::post('/stock-requests/{stockRequest}/approve-purchase', [StockRequestController::class, 'approvePurchase']);
+        Route::post('/stock-requests/{stockRequest}/confirm-bill', [StockRequestController::class, 'confirmBill']);
+        Route::post('/stock-requests/{stockRequest}/reject', [StockRequestController::class, 'reject']);
+    });
+
+    // Stock purchase requests (pharmacy / inventory / kitchen / canteen)
+    Route::middleware('module:pharmacy,inventory,canteen,admin-pharmacy,admin-inventory,admin-finance')->group(function () {
+        Route::get('/stock-requests', [StockRequestController::class, 'index']);
+        Route::get('/stock-requests/{stockRequest}', [StockRequestController::class, 'show']);
+    });
+    Route::middleware('module:pharmacy,inventory,canteen')->group(function () {
+        Route::post('/stock-requests', [StockRequestController::class, 'store']);
+        Route::put('/stock-requests/{stockRequest}', [StockRequestController::class, 'update']);
+        Route::post('/stock-requests/{stockRequest}/submit', [StockRequestController::class, 'submit']);
+        Route::post('/stock-requests/{stockRequest}/upload-bill', [StockRequestController::class, 'uploadBill']);
     });
 
     Route::middleware('module:visitors,patients')->group(function () {
@@ -211,6 +248,24 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/inventory-movements', [InventoryMovementController::class, 'index']);
         Route::post('/inventory-movements', [InventoryMovementController::class, 'store']);
         Route::get('/inventory-beds', [BedController::class, 'forInventory']);
+    });
+
+    // Canteen ops (write) — canteen role only.
+    Route::middleware('module:canteen')->group(function () {
+        Route::post('/canteen-items', [CanteenItemController::class, 'store']);
+        Route::post('/canteen-items/receive', [CanteenItemController::class, 'receive']);
+        Route::post('/canteen-sales', [CanteenSaleController::class, 'store']);
+        Route::post('/canteen-sales/pay-account', [CanteenSaleController::class, 'payAccount']);
+        Route::post('/canteen-sales/{canteenSale}/pay', [CanteenSaleController::class, 'pay']);
+        Route::get('/canteen-buyers', [CanteenSaleController::class, 'buyers']);
+    });
+
+    // Canteen read — ops + finance/admin billing overview.
+    Route::middleware('module:canteen,billing,admin-finance')->group(function () {
+        Route::get('/canteen-items', [CanteenItemController::class, 'index']);
+        Route::get('/canteen-sales', [CanteenSaleController::class, 'index']);
+        Route::get('/canteen-sales/accounts', [CanteenSaleController::class, 'accounts']);
+        Route::get('/canteen-sales/summary', [CanteenSaleController::class, 'summary']);
     });
 
     // Petty + facility bills: billing/finance enters; admin via billing or admin-finance.
@@ -250,11 +305,18 @@ Route::middleware('auth:sanctum')->group(function () {
 
     Route::middleware(['module:users', 'admin'])->group(function () {
         Route::delete('/users/{user}', [UserController::class, 'destroy']);
+        Route::post('/users/{user}/deactivate', [UserController::class, 'deactivate']);
+        Route::post('/users/{user}/reactivate', [UserController::class, 'reactivate']);
     });
 
     Route::get('/reports/filter-meta', [ReportController::class, 'filterMeta']);
     Route::get('/reports/stock-alerts', [ReportController::class, 'stockAlerts']);
     Route::get('/reports/dashboard', [ReportController::class, 'dashboard']);
+    Route::get('/reports/monthly/meta', [MonthlyReportController::class, 'meta']);
+    Route::get('/reports/monthly', [MonthlyReportController::class, 'show']);
+    Route::middleware('admin')->group(function () {
+        Route::get('/reports/staff-activity', [StaffActivityController::class, 'summary']);
+    });
     Route::middleware('module:reports,owner-dashboard')->group(function () {
         Route::get('/reports/overview', [ReportController::class, 'overview']);
     });
@@ -264,7 +326,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/settings/facility', [SettingController::class, 'updateFacility']);
     });
 
-    Route::middleware('module:logs,settings,users')->group(function () {
+    Route::middleware(['module:logs,settings,users', 'admin'])->group(function () {
         Route::get('/audit-logs', [AuditLogController::class, 'index']);
         Route::get('/audit-logs/export', [AuditLogController::class, 'export']);
     });

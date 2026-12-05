@@ -28,8 +28,16 @@ class InventoryItemController extends Controller
 
         if ($isCook) {
             $query->where('category', 'kitchen');
-        } elseif ($category = $request->get('category')) {
-            $query->where('category', $category);
+        } else {
+            // Kitchen stock is cook-only — never list it for inventory/admin ops.
+            $query->where('category', '!=', 'kitchen');
+            if ($category = $request->get('category')) {
+                if ($category === 'kitchen') {
+                    $query->whereRaw('1 = 0');
+                } else {
+                    $query->where('category', $category);
+                }
+            }
         }
 
         if ($createdBy = $request->integer('created_by')) {
@@ -56,16 +64,14 @@ class InventoryItemController extends Controller
                 'last_page' => $paginator->lastPage(),
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
-                'categories' => $this->categoryOptions(),
+                'categories' => $this->categoryOptions($isCook),
             ],
         ]);
     }
 
     public function store(Request $request): JsonResponse
     {
-        if ($request->user()?->role?->slug === 'cook') {
-            return response()->json(['message' => 'Cooks can only record kitchen stock use.'], 403);
-        }
+        $isCook = $request->user()?->role?->slug === 'cook';
 
         $data = $request->validate([
             'name' => ['required', 'string', 'max:255'],
@@ -80,6 +86,14 @@ class InventoryItemController extends Controller
             'bill_image' => 'Bill image',
         ]));
 
+        $category = $isCook
+            ? 'kitchen'
+            : InventoryItem::normalizeCategory($data['category'] ?? 'general');
+
+        if ($isCook === false && $category === 'kitchen') {
+            return response()->json(['message' => 'Kitchen items are managed by cook only.'], 403);
+        }
+
         $unit = $data['unit'] ?? 'unit';
         $openingStock = (float) ($data['stock_qty'] ?? 0);
         if (InventoryItem::isCountUnit($unit) && floor($openingStock) !== $openingStock) {
@@ -93,8 +107,7 @@ class InventoryItemController extends Controller
 
         $sync = ['beds_added' => 0, 'beds_removed' => 0];
 
-        $item = DB::transaction(function () use ($request, $data, $billPath, &$sync) {
-            $category = InventoryItem::normalizeCategory($data['category'] ?? 'general');
+        $item = DB::transaction(function () use ($request, $data, $billPath, $category, &$sync) {
             $item = InventoryItem::query()->create([
                 'item_code' => $this->nextCode(),
                 'name' => $data['name'],
@@ -135,8 +148,13 @@ class InventoryItemController extends Controller
 
     public function update(Request $request, InventoryItem $inventoryItem): JsonResponse
     {
-        if ($request->user()?->role?->slug === 'cook') {
-            return response()->json(['message' => 'Cooks can only record kitchen stock use.'], 403);
+        $isCook = $request->user()?->role?->slug === 'cook';
+
+        if ($isCook && $inventoryItem->category !== 'kitchen') {
+            return response()->json(['message' => 'Cooks can only manage kitchen items.'], 403);
+        }
+        if (! $isCook && $inventoryItem->category === 'kitchen') {
+            return response()->json(['message' => 'Kitchen items are managed by cook only.'], 403);
         }
 
         $data = $request->validate([
@@ -157,7 +175,12 @@ class InventoryItemController extends Controller
         unset($data['bill_image']);
 
         if (array_key_exists('category', $data)) {
-            $data['category'] = InventoryItem::normalizeCategory($data['category']);
+            $data['category'] = $isCook
+                ? 'kitchen'
+                : InventoryItem::normalizeCategory($data['category']);
+            if (! $isCook && $data['category'] === 'kitchen') {
+                return response()->json(['message' => 'Kitchen items are managed by cook only.'], 403);
+            }
         }
 
         $inventoryItem->update($data);
@@ -199,17 +222,26 @@ class InventoryItemController extends Controller
         return $payload;
     }
 
-    private function categoryOptions(): array
+    private function categoryOptions(bool $isCook = false): array
     {
+        if ($isCook) {
+            return [[
+                'value' => 'kitchen',
+                'label' => InventoryItem::categoryLabel('kitchen'),
+            ]];
+        }
+
         $fromDb = InventoryItem::query()
             ->whereNotNull('category')
             ->where('category', '!=', '')
+            ->where('category', '!=', 'kitchen')
             ->distinct()
             ->orderBy('category')
             ->pluck('category')
             ->all();
 
         $keys = collect(InventoryItem::CATEGORIES)
+            ->reject(fn (string $key) => $key === 'kitchen')
             ->merge($fromDb)
             ->unique()
             ->values();

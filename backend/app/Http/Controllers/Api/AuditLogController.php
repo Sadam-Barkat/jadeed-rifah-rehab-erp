@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\AuditLog;
+use App\Support\Audit;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -45,6 +46,15 @@ class AuditLogController extends Controller
             ->reorder()
             ->orderBy('id')
             ->limit(10000);
+
+        $count = (clone $query)->count();
+        Audit::log(
+            'audit_log.export',
+            'logs',
+            'audit_log',
+            null,
+            'Exported '.$count.' audit log row(s) as CSV'
+        );
 
         $filename = 'audit-logs-'.now()->format('Ymd-His').'.csv';
 

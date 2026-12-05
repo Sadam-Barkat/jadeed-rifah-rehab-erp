@@ -10,6 +10,7 @@ import Button from '../../components/ui/Button'
 import Modal from '../../components/ui/Modal'
 import ScrollSelect from '../../components/ui/ScrollSelect'
 import { SkeletonCards } from '../../components/ui/Skeleton'
+import StockRequestPanel from '../../components/stock/StockRequestPanel'
 import { homePathForUser } from '../../lib/roleHomes'
 import { currentYearMonthPlain } from '../../components/dashboard/DateRangeFilter'
 import '../pages.css'
@@ -732,297 +733,21 @@ export default function PharmacyPage() {
           ) : null}
 
           {activeTab === 'receive' ? (
-            <form className="panel no-print" onSubmit={handleReceiveBatch}>
-              <div className="panel-head">
-                <h3>Receive stock</h3>
-                <div className="panel-head-actions">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={receiveLines.length <= 1 && !receiveLines[0]?.name && !receiveLines[0]?.medicine_id && !receiveLines[0]?.stock_qty}
-                    onClick={() => {
-                      setReceiveLines([emptyReceiveLine()])
-                      clearDraft(RECEIVE_DRAFT_KEY)
-                      toast.success('All medicines cleared')
-                    }}
-                  >
-                    Delete all
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      const working = receiveLines[0]
-                      const hasWork = working && (
-                        working.medicine_id
-                        || String(working.name || '').trim()
-                        || String(working.stock_qty || '').trim()
-                        || String(working.unit_price || '').trim()
-                        || String(working.batch_no || '').trim()
-                      )
-                      if (!hasWork) {
-                        toast.error('Fill the current medicine before adding another')
-                        return
-                      }
-                      setReceiveLines((prev) => [emptyReceiveLine(), ...prev])
-                      requestAnimationFrame(() => {
-                        receiveLinesScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' })
-                      })
-                    }}
-                  >
-                    Add medicine
-                  </Button>
-                </div>
-              </div>
-              <div ref={receiveLinesScrollRef} className="rx-lines-scroll pharmacy-receive-lines">
-                {receiveLines.map((line, index) => (
-                  <div key={line.key} className="rx-line-card">
-                    <div className="rx-line-card-head">
-                      <strong>Medicine {index + 1}</strong>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        disabled={receiveLines.length <= 1}
-                        onClick={() => setReceiveLines((prev) => {
-                          const next = prev.filter((row) => row.key !== line.key)
-                          if (!next.length) return [emptyReceiveLine()]
-                          if (prev[0]?.key === line.key) return [emptyReceiveLine(), ...next]
-                          return next
-                        })}
-                      >
-                        Delete
-                      </Button>
-                    </div>
-                    <div className="form-grid">
-                      <div className="ui-field full">
-                        <label>Select medicine</label>
-                        <ScrollSelect
-                          id={`recv_med_${line.key}`}
-                          searchable
-                          value={line.medicine_id || '__new__'}
-                          options={[
-                            { value: '__new__', label: 'New medicine…' },
-                            ...medicines.map((m) => ({
-                              value: String(m.id),
-                              label: `${m.name}${m.strength ? ` · ${m.strength}` : ''} (${m.category_label || m.category})`,
-                            })),
-                          ]}
-                          onChange={(value) => applyExistingMedicine(line.key, value)}
-                        />
-                      </div>
-                      {!line.medicine_id ? (
-                        <div className="ui-field">
-                          <label>Medicine name</label>
-                          <input
-                            className="ui-input"
-                            required
-                            value={line.name}
-                            onChange={(e) => updateReceiveLine(line.key, { name: e.target.value, medicine_id: '' })}
-                          />
-                        </div>
-                      ) : null}
-                      <div className="ui-field">
-                        <label>Generic name</label>
-                        <ScrollSelect
-                          id={`recv_generic_${line.key}`}
-                          searchable
-                          allowCreate
-                          createLabel="Add"
-                          placeholder="Select or add"
-                          value={line.generic_name}
-                          options={uniqueSelectOptions(
-                            medicines.map((m) => m.generic_name),
-                            receiveOptions.generic_name,
-                            receiveLines.map((row) => row.generic_name),
-                          )}
-                          onChange={(value) => {
-                            updateReceiveLine(line.key, { generic_name: value })
-                            setReceiveOptions((prev) => appendReceiveOption(prev, 'generic_name', value))
-                          }}
-                        />
-                      </div>
-                      <div className="ui-field">
-                        <label>Category</label>
-                        <ScrollSelect
-                          id={`recv_cat_${line.key}`}
-                          required
-                          searchable
-                          allowCreate
-                          createLabel="Add"
-                          placeholder="Select or add"
-                          value={line.category === '__new__' ? (line.category_custom || '') : line.category}
-                          options={[
-                            ...categories.map((c) => ({ value: c.value, label: c.label })),
-                            ...uniqueSelectOptions(receiveOptions.category).filter(
-                              (opt) => !categories.some((c) => c.value === opt.value)
-                            ),
-                          ]}
-                          onChange={(value) => {
-                            const known = categories.some((c) => c.value === value)
-                            if (known) {
-                              updateReceiveLine(line.key, { category: value, category_custom: '' })
-                              return
-                            }
-                            updateReceiveLine(line.key, { category: value, category_custom: value })
-                          }}
-                        />
-                      </div>
-                      <div className="ui-field">
-                        <label>Form</label>
-                        <ScrollSelect
-                          id={`recv_form_${line.key}`}
-                          required
-                          value={line.form}
-                          options={FORMS}
-                          onChange={(value) => updateReceiveLine(line.key, { form: value })}
-                        />
-                      </div>
-                      <div className="ui-field">
-                        <label>Strength</label>
-                        <ScrollSelect
-                          id={`recv_strength_${line.key}`}
-                          searchable
-                          allowCreate
-                          createLabel="Add"
-                          placeholder="Select or add"
-                          value={line.strength}
-                          options={uniqueSelectOptions(
-                            medicines.map((m) => m.strength),
-                            receiveOptions.strength,
-                            receiveLines.map((row) => row.strength),
-                          )}
-                          onChange={(value) => {
-                            updateReceiveLine(line.key, { strength: value })
-                            setReceiveOptions((prev) => appendReceiveOption(prev, 'strength', value))
-                          }}
-                        />
-                      </div>
-                      <div className="ui-field">
-                        <label>Unit</label>
-                        <ScrollSelect
-                          id={`recv_unit_${line.key}`}
-                          required
-                          value={line.unit}
-                          options={UNITS}
-                          onChange={(value) => updateReceiveLine(line.key, { unit: value })}
-                        />
-                      </div>
-                      <div className="ui-field">
-                        <label>Quantity</label>
-                        <input className="ui-input" type="number" min="1" required value={line.stock_qty} onChange={(e) => updateReceiveLine(line.key, { stock_qty: e.target.value })} />
-                      </div>
-                      <div className="ui-field">
-                        <label>Unit price (PKR)</label>
-                        <input className="ui-input" type="number" min="0" step="0.01" required value={line.unit_price} onChange={(e) => updateReceiveLine(line.key, { unit_price: e.target.value })} />
-                      </div>
-                      <div className="ui-field">
-                        <label>Batch no.</label>
-                        <ScrollSelect
-                          id={`recv_batch_${line.key}`}
-                          searchable
-                          allowCreate
-                          createLabel="Add"
-                          placeholder="Select or add"
-                          value={line.batch_no}
-                          options={uniqueSelectOptions(
-                            receiveOptions.batch_no,
-                            receiveLines.map((row) => row.batch_no),
-                          )}
-                          onChange={(value) => {
-                            updateReceiveLine(line.key, { batch_no: value })
-                            setReceiveOptions((prev) => appendReceiveOption(prev, 'batch_no', value))
-                          }}
-                        />
-                      </div>
-                      <div className="ui-field">
-                        <label>Expiry</label>
-                        <input className="ui-input" type="date" value={line.expiry_date} onChange={(e) => updateReceiveLine(line.key, { expiry_date: e.target.value })} />
-                      </div>
-                      <div className="ui-field">
-                        <label>Supplier</label>
-                        <ScrollSelect
-                          id={`recv_supplier_${line.key}`}
-                          searchable
-                          allowCreate
-                          createLabel="Add"
-                          placeholder="Select or add"
-                          value={line.supplier}
-                          options={uniqueSelectOptions(
-                            medicines.map((m) => m.supplier).filter(Boolean),
-                            receiveOptions.supplier,
-                            receiveLines.map((row) => row.supplier),
-                          )}
-                          onChange={(value) => {
-                            updateReceiveLine(line.key, { supplier: value })
-                            setReceiveOptions((prev) => appendReceiveOption(prev, 'supplier', value))
-                          }}
-                        />
-                      </div>
-                      <div className="ui-field">
-                        <label>Manufacturer</label>
-                        <ScrollSelect
-                          id={`recv_mfr_${line.key}`}
-                          searchable
-                          allowCreate
-                          createLabel="Add"
-                          placeholder="Select or add"
-                          value={line.manufacturer}
-                          options={uniqueSelectOptions(
-                            medicines.map((m) => m.manufacturer),
-                            receiveOptions.manufacturer,
-                            receiveLines.map((row) => row.manufacturer),
-                          )}
-                          onChange={(value) => {
-                            updateReceiveLine(line.key, { manufacturer: value })
-                            setReceiveOptions((prev) => appendReceiveOption(prev, 'manufacturer', value))
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <div className="form-grid" style={{ marginTop: 12 }}>
-                <div className="ui-field full">
-                  <label htmlFor="bill_image">Bill / receipt</label>
-                  <input
-                    id="bill_image"
-                    ref={billInputRef}
-                    className="ui-input"
-                    type="file"
-                    required
-                    accept="image/jpeg,image/png,image/webp,application/pdf"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0] || null
-                      if (file && !isWithinUploadLimit(file)) {
-                        toast.error(uploadTooLargeMessage('Bill image'))
-                        e.target.value = ''
-                        setBillFile(null)
-                        return
-                      }
-                      setBillFile(file)
-                    }}
-                  />
-                </div>
-                <div className="form-actions full">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    onClick={() => {
-                      const committed = receiveLines.slice(1)
-                      if (committed.length) saveDraft(RECEIVE_DRAFT_KEY, { lines: committed })
-                      else clearDraft(RECEIVE_DRAFT_KEY)
-                      toast.success(committed.length ? 'Draft saved' : 'No added medicines to save')
-                    }}
-                  >
-                    Save draft
-                  </Button>
-                  <Button type="submit" disabled={savingMed || !billFile}>
-                    {savingMed ? 'Saving…' : 'Submit all'}
-                  </Button>
-                </div>
-              </div>
-            </form>
+            <StockRequestPanel
+              department="pharmacy"
+              catalogItems={medicines.map((m) => ({
+                id: m.id,
+                name: m.name,
+                label: `${m.name}${m.strength ? ` · ${m.strength}` : ''} · ${m.stock_qty} ${m.unit}`,
+                unit: m.unit,
+                category: m.category,
+                unit_price: m.unit_price,
+                form: m.form,
+                strength: m.strength,
+                generic_name: m.generic_name,
+              }))}
+              categoryOptions={categories}
+            />
           ) : null}
 
           {activeTab === 'levels' ? (
@@ -1031,7 +756,26 @@ export default function PharmacyPage() {
                 <p className="print-dash-org">Jadeed Rifah Rehab &amp; Care Center</p>
                 <h2>Medicine stock levels</h2>
               </header>
-              <div className="panel-head no-print"><h3>Stock levels</h3></div>
+              <div className="panel-head no-print">
+                <h3>Stock levels</h3>
+                <Button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await api('/stock-requests', {
+                        method: 'POST',
+                        body: { department: 'pharmacy', seed: 'low_stock' },
+                      })
+                      toast.success('Low stock request draft ready')
+                      setSearchParams({ tab: 'receive' }, { replace: true })
+                    } catch (err) {
+                      toast.error(err.message || 'Failed to create request')
+                    }
+                  }}
+                >
+                  Request low stock
+                </Button>
+              </div>
               <div className="list-toolbar no-print">
                 <input
                   className="ui-input"

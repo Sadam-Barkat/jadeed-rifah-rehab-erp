@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\AccountEntry;
 use App\Models\Admission;
 use App\Models\Bed;
+use App\Models\CanteenMovement;
+use App\Models\CanteenSale;
 use App\Models\Discharge;
 use App\Models\DoctorRound;
 use App\Models\InventoryItem;
@@ -22,12 +24,14 @@ use App\Models\PettyExpense;
 use App\Models\StaffAttendance;
 use App\Models\User;
 use App\Models\VisitorLog;
+use Illuminate\Support\Facades\DB;
 use App\Support\SecureUpload;
 use App\Support\StaffAttendanceRetention;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rule;
 
 class ReportController extends Controller
@@ -39,30 +43,30 @@ class ReportController extends Controller
 
     public function filterMeta(): JsonResponse
     {
-        $years = collect([
-            Patient::query()->selectRaw('YEAR(created_at) as y')->distinct(),
-            Admission::query()->selectRaw('YEAR(admitted_at) as y')->distinct(),
-            Payment::query()->selectRaw('YEAR(paid_at) as y')->distinct(),
-            VisitorLog::query()->selectRaw('YEAR(check_in_at) as y')->distinct(),
-            MedicineDispense::query()->selectRaw('YEAR(dispensed_at) as y')->distinct(),
-            InventoryMovement::query()->selectRaw('YEAR(moved_at) as y')->distinct(),
-            Invoice::query()->selectRaw('YEAR(created_at) as y')->distinct(),
-            User::query()->selectRaw('YEAR(created_at) as y')->distinct(),
-        ])
-            ->flatMap(fn ($q) => $q->pluck('y'))
-            ->filter()
-            ->map(fn ($y) => (int) $y)
-            ->unique()
-            ->sort()
-            ->values()
-            ->all();
+        $data = Cache::remember('reports:filter-meta', 60, function () {
+            $years = collect([
+                Patient::query()->selectRaw('YEAR(created_at) as y')->distinct(),
+                Admission::query()->selectRaw('YEAR(admitted_at) as y')->distinct(),
+                Payment::query()->selectRaw('YEAR(paid_at) as y')->distinct(),
+                VisitorLog::query()->selectRaw('YEAR(check_in_at) as y')->distinct(),
+                MedicineDispense::query()->selectRaw('YEAR(dispensed_at) as y')->distinct(),
+                InventoryMovement::query()->selectRaw('YEAR(moved_at) as y')->distinct(),
+                Invoice::query()->selectRaw('YEAR(created_at) as y')->distinct(),
+                User::query()->selectRaw('YEAR(created_at) as y')->distinct(),
+            ])
+                ->flatMap(fn ($q) => $q->pluck('y'))
+                ->filter()
+                ->map(fn ($y) => (int) $y)
+                ->unique()
+                ->sort()
+                ->values()
+                ->all();
 
-        if ($years === []) {
-            $years = [(int) now()->year];
-        }
+            if ($years === []) {
+                $years = [(int) now()->year];
+            }
 
-        return response()->json([
-            'data' => [
+            return [
                 'years' => $years,
                 'months' => range(1, 12),
                 'pharmacy_staff' => $this->staffOptionsByRole(['dispenser', 'pharmacist']),
@@ -93,8 +97,10 @@ class ReportController extends Controller
                         'label' => FacilityBill::typeLabel($t),
                     ])
                     ->all(),
-            ],
-        ]);
+            ];
+        });
+
+        return response()->json(['data' => $data]);
     }
 
     /** Rule-based low-stock alerts for Admin sidebar badges (not AI). */
@@ -105,28 +111,28 @@ class ReportController extends Controller
             return response()->json(['message' => 'Forbidden.'], 403);
         }
 
-        $pharmacyLow = Medicine::query()
-            ->where('status', 'active')
-            ->whereColumn('stock_qty', '<=', 'reorder_level')
-            ->count();
-        $pharmacyCritical = Medicine::query()
-            ->where('status', 'active')
-            ->where('stock_qty', '<=', 0)
-            ->count();
+        $data = Cache::remember('reports:stock-alerts', 30, function () {
+            $pharmacyLow = Medicine::query()
+                ->where('status', 'active')
+                ->whereColumn('stock_qty', '<=', 'reorder_level')
+                ->count();
+            $pharmacyCritical = Medicine::query()
+                ->where('status', 'active')
+                ->where('stock_qty', '<=', 0)
+                ->count();
 
-        $inventoryLow = InventoryItem::query()
-            ->where('status', 'active')
-            ->tracksReorder()
-            ->whereColumn('stock_qty', '<=', 'reorder_level')
-            ->count();
-        $inventoryCritical = InventoryItem::query()
-            ->where('status', 'active')
-            ->tracksReorder()
-            ->where('stock_qty', '<=', 0)
-            ->count();
+            $inventoryLow = InventoryItem::query()
+                ->where('status', 'active')
+                ->tracksReorder()
+                ->whereColumn('stock_qty', '<=', 'reorder_level')
+                ->count();
+            $inventoryCritical = InventoryItem::query()
+                ->where('status', 'active')
+                ->tracksReorder()
+                ->where('stock_qty', '<=', 0)
+                ->count();
 
-        return response()->json([
-            'data' => [
+            return [
                 'pharmacy' => [
                     'low' => $pharmacyLow,
                     'critical' => $pharmacyCritical,
@@ -137,8 +143,10 @@ class ReportController extends Controller
                     'critical' => $inventoryCritical,
                     'alert' => $inventoryLow > 0,
                 ],
-            ],
-        ]);
+            ];
+        });
+
+        return response()->json(['data' => $data]);
     }
 
     public function dashboard(Request $request): JsonResponse
@@ -170,7 +178,7 @@ class ReportController extends Controller
             'section' => [
                 'nullable',
                 'string',
-                Rule::in(['overview', 'patients', 'pharmacy', 'inventory', 'inventory-petty', 'inventory-bills', 'finance', 'visitors', 'staff']),
+                Rule::in(['overview', 'patients', 'pharmacy', 'inventory', 'inventory-petty', 'inventory-bills', 'canteen', 'finance', 'visitors', 'staff']),
             ],
             'created_by' => ['nullable', 'integer', 'exists:users,id'],
             'spent_for' => ['nullable', 'string', 'max:150'],
@@ -207,23 +215,31 @@ class ReportController extends Controller
                 return response()->json(['message' => 'Forbidden dashboard section.'], 403);
             }
 
-            $payload = match ($section) {
-                'patients' => $this->adminPatientsSection($from, $to),
-                'pharmacy' => $this->adminPharmacySection($from, $to, $createdBy),
-                'inventory' => $this->adminInventorySection($from, $to, $createdBy),
-                'inventory-petty' => $this->adminInventoryPettySection($from, $to, $createdBy, $spentFor),
-                'inventory-bills' => $this->adminInventoryBillsSection($from, $to, $createdBy, $billType),
-                'finance' => $this->adminFinanceSection($from, $to),
-                'visitors' => $this->adminVisitorsSection($from, $to),
-                'staff' => $this->adminStaffSection($from, $to),
-                default => $this->adminOverview($from, $to),
-            };
+            $cacheKey = 'reports:dash:admin:'.$section.':'.$from->toDateString().':'.$to->toDateString()
+                .':'.($createdBy ?: 0).':'.md5((string) $spentFor.'|'.(string) $billType);
 
-            if (($payload['card_mode'] ?? '') !== 'tooltip') {
-                $payload = $this->withModalCards($payload);
-            } else {
-                unset($payload['alerts'], $payload['tables'], $payload['table']);
-            }
+            $payload = Cache::remember($cacheKey, 30, function () use ($section, $from, $to, $createdBy, $spentFor, $billType) {
+                $payload = match ($section) {
+                    'patients' => $this->adminPatientsSection($from, $to),
+                    'pharmacy' => $this->adminPharmacySection($from, $to, $createdBy),
+                    'inventory' => $this->adminInventorySection($from, $to, $createdBy),
+                    'inventory-petty' => $this->adminInventoryPettySection($from, $to, $createdBy, $spentFor),
+                    'inventory-bills' => $this->adminInventoryBillsSection($from, $to, $createdBy, $billType),
+                    'canteen' => $this->adminCanteenSection($from, $to),
+                    'finance' => $this->adminFinanceSection($from, $to),
+                    'visitors' => $this->adminVisitorsSection($from, $to),
+                    'staff' => $this->adminStaffSection($from, $to),
+                    default => $this->adminOverview($from, $to),
+                };
+
+                if (($payload['card_mode'] ?? '') !== 'tooltip') {
+                    $payload = $this->withModalCards($payload);
+                } else {
+                    unset($payload['alerts'], $payload['tables'], $payload['table']);
+                }
+
+                return $payload;
+            });
 
             return response()->json([
                 'data' => array_merge($payload, [
@@ -247,25 +263,31 @@ class ReportController extends Controller
             return response()->json(['message' => 'Inventory Manager dashboard is no longer available.'], 403);
         }
 
-        $payload = match ($scope) {
-            'admin' => $this->adminOverview($from, $to),
-            'receptionist' => $this->receptionistDashboard($from, $to),
-            'gatekeeper' => $this->gatekeeperDashboard($from, $to),
-            'doctor' => $this->doctorDashboard($from, $to),
-            'consultant-psychiatrist' => $this->doctorDashboard($from, $to),
-            'medical-officer' => $this->doctorDashboard($from, $to),
-            'nurse' => $this->nurseDashboard($from, $to),
-            'finance' => $this->financeDashboard($from, $to),
-            'dispenser' => $this->pharmacistDashboard($from, $to),
-            'pharmacist' => $this->pharmacistDashboard($from, $to),
-            default => $this->adminOverview($from, $to),
-        };
+        $cacheKey = 'reports:dash:scope:'.$scope.':'.$from->toDateString().':'.$to->toDateString().':u'.$user->id;
 
-        if (($payload['card_mode'] ?? '') !== 'tooltip') {
-            $payload = $this->withModalCards($payload);
-        } else {
-            unset($payload['alerts'], $payload['tables'], $payload['table']);
-        }
+        $payload = Cache::remember($cacheKey, 30, function () use ($scope, $from, $to) {
+            $payload = match ($scope) {
+                'admin' => $this->adminOverview($from, $to),
+                'receptionist' => $this->receptionistDashboard($from, $to),
+                'gatekeeper' => $this->gatekeeperDashboard($from, $to),
+                'doctor' => $this->doctorDashboard($from, $to),
+                'consultant-psychiatrist' => $this->doctorDashboard($from, $to),
+                'medical-officer' => $this->doctorDashboard($from, $to),
+                'nurse' => $this->nurseDashboard($from, $to),
+                'finance' => $this->financeDashboard($from, $to),
+                'dispenser' => $this->pharmacistDashboard($from, $to),
+                'pharmacist' => $this->pharmacistDashboard($from, $to),
+                default => $this->adminOverview($from, $to),
+            };
+
+            if (($payload['card_mode'] ?? '') !== 'tooltip') {
+                $payload = $this->withModalCards($payload);
+            } else {
+                unset($payload['alerts'], $payload['tables'], $payload['table']);
+            }
+
+            return $payload;
+        });
 
         return response()->json([
             'data' => array_merge($payload, [
@@ -1327,12 +1349,17 @@ class ReportController extends Controller
             ->whereBetween('bill_date', [$from->toDateString(), $to->toDateString()])
             ->sum('amount');
 
+        $canteen = $this->canteenPeriodTotals($from, $to);
         $pharmacyExpense = round($pharmacyExpense, 2);
         $inventoryExpense = round($inventoryExpense, 2);
         $pettyExpense = round($pettyExpense, 2);
         $facilityExpense = round($facilityExpense, 2);
-        $expense = round($pharmacyExpense + $inventoryExpense + $pettyExpense + $facilityExpense, 2);
-        $profit = round($collection - $expense, 2);
+        $canteenStockCost = $canteen['stock_cost'];
+        $canteenSales = $canteen['sales'];
+        $canteenProfit = $canteen['profit'];
+        $expense = round($pharmacyExpense + $inventoryExpense + $pettyExpense + $facilityExpense + $canteenStockCost, 2);
+        $income = round($collection + $canteenSales, 2);
+        $profit = round($income - $expense, 2);
 
         $openInvoices = Invoice::query()
             ->with('patient:id,first_name,last_name')
@@ -1371,14 +1398,18 @@ class ReportController extends Controller
             ['Inventory (stock in)', number_format($inventoryExpense, 0)],
             ['Petty expenses', number_format($pettyExpense, 0)],
             ['Facility bills', number_format($facilityExpense, 0)],
+            ['Canteen stock cost', number_format($canteenStockCost, 0)],
         ];
 
         $profitRows = [
-            ['Collection', number_format($collection, 0)],
+            ['Collection (fees)', number_format($collection, 0)],
+            ['Canteen sales', number_format($canteenSales, 0)],
             ['Pharmacy expense', number_format($pharmacyExpense, 0)],
             ['Inventory expense', number_format($inventoryExpense, 0)],
             ['Petty expenses', number_format($pettyExpense, 0)],
             ['Facility bills', number_format($facilityExpense, 0)],
+            ['Canteen stock cost', number_format($canteenStockCost, 0)],
+            ['Canteen profit', number_format($canteenProfit, 0)],
             ['Total expenses', number_format($expense, 0)],
             ['Net profit', number_format($profit, 0)],
         ];
@@ -1421,7 +1452,7 @@ class ReportController extends Controller
                     'label' => 'Expenses',
                     'value' => $expense,
                     'money' => true,
-                    'meta' => 'Ops + facility',
+                    'meta' => 'Ops + facility + canteen',
                     'tone' => 'purple',
                     'detail' => [
                         'title' => 'Expense sources',
@@ -1436,7 +1467,7 @@ class ReportController extends Controller
                     'label' => 'Net profit',
                     'value' => $profit,
                     'money' => true,
-                    'meta' => 'Collection − expenses',
+                    'meta' => 'Fees + canteen − expenses',
                     'tone' => $profit >= 0 ? 'green' : 'red',
                     'detail' => [
                         'title' => 'Net profit',
@@ -2019,8 +2050,9 @@ class ReportController extends Controller
             ->where('status', 'posted')
             ->whereBetween('bill_date', [$from->toDateString(), $to->toDateString()])
             ->sum('amount'), 2);
-        $expense = round($pharmacyExpense + $inventoryExpense + $pettyExpense + $facilityExpense, 2);
-        $profit = round($collection - $expense, 2);
+        $canteen = $this->canteenPeriodTotals($from, $to);
+        $expense = round($pharmacyExpense + $inventoryExpense + $pettyExpense + $facilityExpense + $canteen['stock_cost'], 2);
+        $profit = round(($collection + $canteen['sales']) - $expense, 2);
 
         $invoices = Invoice::query()
             ->with('patient:id,first_name,last_name')
@@ -2061,7 +2093,7 @@ class ReportController extends Controller
                     'label' => 'Expenses',
                     'value' => $expense,
                     'money' => true,
-                    'meta' => 'Ops + facility',
+                    'meta' => 'Ops + facility + canteen',
                     'tone' => 'purple',
                     'detail' => [
                         'title' => 'Expense sources',
@@ -2072,6 +2104,7 @@ class ReportController extends Controller
                             ['Inventory (stock in)', number_format($inventoryExpense, 0)],
                             ['Petty expenses', number_format($pettyExpense, 0)],
                             ['Facility bills', number_format($facilityExpense, 0)],
+                            ['Canteen stock cost', number_format($canteen['stock_cost'], 0)],
                         ],
                     ],
                 ],
@@ -2080,7 +2113,7 @@ class ReportController extends Controller
                     'label' => 'Net profit',
                     'value' => $profit,
                     'money' => true,
-                    'meta' => 'Collection − expenses',
+                    'meta' => 'Fees + canteen − expenses',
                     'tone' => $profit >= 0 ? 'green' : 'red',
                     'detail' => [
                         'title' => 'Net profit',
@@ -2088,10 +2121,13 @@ class ReportController extends Controller
                         'allow_filter' => false,
                         'rows' => [
                             ['Collection', number_format($collection, 0)],
+                            ['Canteen sales', number_format($canteen['sales'], 0)],
                             ['Pharmacy expense', number_format($pharmacyExpense, 0)],
                             ['Inventory expense', number_format($inventoryExpense, 0)],
                             ['Petty expenses', number_format($pettyExpense, 0)],
                             ['Facility bills', number_format($facilityExpense, 0)],
+                            ['Canteen stock cost', number_format($canteen['stock_cost'], 0)],
+                            ['Canteen profit', number_format($canteen['profit'], 0)],
                             ['Total expenses', number_format($expense, 0)],
                             ['Net profit', number_format($profit, 0)],
                         ],
@@ -2997,7 +3033,7 @@ class ReportController extends Controller
         return $this->fillDailySeries($from, $to, $rows);
     }
 
-    /** Collection − (pharmacy stock-in + inventory stock-in + petty + facility) by period. */
+    /** Fees + canteen sales − (pharmacy + inventory + petty + facility + canteen stock) by period. */
     private function financeNetProfitSeries(Carbon $from, Carbon $to, bool $approvedOnly = false): array
     {
         $collectionQuery = Payment::query();
@@ -3006,6 +3042,14 @@ class ReportController extends Controller
         }
 
         $collection = $this->sumSeries($collectionQuery, 'paid_at', 'amount', $from, $to);
+
+        $canteenSales = $this->sumSeries(
+            CanteenSale::query()->where('status', 'posted'),
+            'sold_at',
+            'total_amount',
+            $from,
+            $to
+        );
 
         $pharmacy = $this->sumExprSeries(
             MedicineMovement::query()->where('type', 'in'),
@@ -3041,13 +3085,23 @@ class ReportController extends Controller
             $to
         );
 
+        $canteenStock = $this->sumExprSeries(
+            CanteenMovement::query()->where('type', 'in'),
+            'moved_at',
+            'SUM(quantity * COALESCE(unit_cost, 0))',
+            $from,
+            $to
+        );
+
         $series = [];
         foreach ($collection as $i => $point) {
             $value = (float) ($point['value'] ?? 0)
+                + (float) ($canteenSales[$i]['value'] ?? 0)
                 - (float) ($pharmacy[$i]['value'] ?? 0)
                 - (float) ($inventory[$i]['value'] ?? 0)
                 - (float) ($petty[$i]['value'] ?? 0)
-                - (float) ($facility[$i]['value'] ?? 0);
+                - (float) ($facility[$i]['value'] ?? 0)
+                - (float) ($canteenStock[$i]['value'] ?? 0);
 
             $series[] = [
                 'label' => $point['label'],
@@ -3056,6 +3110,180 @@ class ReportController extends Controller
         }
 
         return $series;
+    }
+
+    /** @return array{sales: float, paid: float, payable: float, stock_cost: float, profit: float, sales_count: int} */
+    private function canteenPeriodTotals(Carbon $from, Carbon $to): array
+    {
+        $salesQuery = CanteenSale::query()
+            ->where('status', 'posted')
+            ->whereBetween('sold_at', [$from, $to]);
+
+        $sales = (float) (clone $salesQuery)->sum('total_amount');
+        $paid = (float) (clone $salesQuery)->where('payment_status', 'paid')
+            ->sum(DB::raw('COALESCE(paid_amount, total_amount)'));
+        $payable = (float) (clone $salesQuery)->where('payment_status', 'unpaid')->sum('total_amount');
+        $salesCount = (clone $salesQuery)->count();
+        $stockCost = (float) CanteenMovement::query()
+            ->where('type', 'in')
+            ->whereBetween('moved_at', [$from, $to])
+            ->selectRaw('COALESCE(SUM(quantity * COALESCE(unit_cost, 0)), 0) as c')
+            ->value('c');
+
+        return [
+            'sales' => round($sales, 2),
+            'paid' => round($paid, 2),
+            'payable' => round($payable, 2),
+            'stock_cost' => round($stockCost, 2),
+            'profit' => round($sales - $stockCost, 2),
+            'sales_count' => $salesCount,
+        ];
+    }
+
+    private function adminCanteenSection(Carbon $from, Carbon $to): array
+    {
+        $totals = $this->canteenPeriodTotals($from, $to);
+
+        $sales = CanteenSale::query()
+            ->with(['creator:id,name', 'items'])
+            ->where('status', 'posted')
+            ->whereBetween('sold_at', [$from, $to])
+            ->latest('sold_at')
+            ->limit(300)
+            ->get();
+
+        $saleRows = $sales->map(function (CanteenSale $sale) {
+            $items = $sale->items->map(fn ($line) => $line->item_name.'×'.$line->quantity)->implode(', ');
+
+            return [
+                $sale->sale_code ?: '—',
+                optional($sale->sold_at)->format('d M Y H:i') ?: '—',
+                ucfirst((string) $sale->buyer_type),
+                $sale->buyer_name ?: '—',
+                $items !== '' ? $items : '—',
+                number_format((float) $sale->total_amount, 0),
+                $sale->payment_status === 'paid' ? 'Paid' : 'Unpaid',
+                $sale->creator?->name ?: '—',
+            ];
+        })->values()->all();
+
+        $unpaidRows = $sales
+            ->filter(fn (CanteenSale $s) => $s->payment_status !== 'paid')
+            ->map(function (CanteenSale $sale) {
+                return [
+                    $sale->sale_code ?: '—',
+                    $sale->buyer_name ?: '—',
+                    ucfirst((string) $sale->buyer_type),
+                    number_format((float) $sale->total_amount, 0),
+                    optional($sale->sold_at)->toDateString() ?: '—',
+                ];
+            })
+            ->values()
+            ->all();
+
+        $byBuyer = CanteenSale::query()
+            ->where('status', 'posted')
+            ->whereBetween('sold_at', [$from, $to])
+            ->selectRaw('buyer_type, SUM(total_amount) as total, COUNT(*) as c')
+            ->groupBy('buyer_type')
+            ->orderByDesc('total')
+            ->get();
+
+        return [
+            'title' => 'Canteen',
+            'card_mode' => 'modal',
+            'kpis' => [
+                [
+                    'key' => 'sales',
+                    'label' => 'Sales',
+                    'value' => $totals['sales'],
+                    'money' => true,
+                    'meta' => $totals['sales_count'].' sale(s)',
+                    'tone' => 'green',
+                    'detail' => [
+                        'title' => 'Canteen sales',
+                        'columns' => ['Sale', 'When', 'Type', 'Buyer', 'Items', 'Amount', 'Status', 'By'],
+                        'allow_filter' => false,
+                        'search_placeholder' => 'Search buyer / sale',
+                        'rows' => $saleRows,
+                    ],
+                ],
+                [
+                    'key' => 'collected',
+                    'label' => 'Collected',
+                    'value' => $totals['paid'],
+                    'money' => true,
+                    'meta' => 'Paid invoices',
+                    'tone' => 'blue',
+                ],
+                [
+                    'key' => 'due',
+                    'label' => 'Bill due',
+                    'value' => $totals['payable'],
+                    'money' => true,
+                    'meta' => 'Unpaid on khata',
+                    'tone' => 'orange',
+                    'detail' => [
+                        'title' => 'Unpaid canteen sales',
+                        'columns' => ['Sale', 'Buyer', 'Type', 'Amount', 'Date'],
+                        'allow_filter' => false,
+                        'search_placeholder' => 'Search buyer / sale',
+                        'rows' => $unpaidRows,
+                    ],
+                ],
+                [
+                    'key' => 'stock_cost',
+                    'label' => 'Stock cost',
+                    'value' => $totals['stock_cost'],
+                    'money' => true,
+                    'meta' => 'Stock received',
+                    'tone' => 'purple',
+                ],
+                [
+                    'key' => 'profit',
+                    'label' => 'Canteen profit',
+                    'value' => $totals['profit'],
+                    'money' => true,
+                    'meta' => 'Sales − stock cost',
+                    'tone' => $totals['profit'] >= 0 ? 'green' : 'red',
+                    'detail' => [
+                        'title' => 'Canteen profit',
+                        'columns' => ['Item', 'Amount'],
+                        'allow_filter' => false,
+                        'rows' => [
+                            ['Sales', number_format($totals['sales'], 0)],
+                            ['Stock cost', number_format($totals['stock_cost'], 0)],
+                            ['Collected', number_format($totals['paid'], 0)],
+                            ['Bill due', number_format($totals['payable'], 0)],
+                            ['Canteen profit', number_format($totals['profit'], 0)],
+                        ],
+                    ],
+                ],
+            ],
+            'charts' => [
+                [
+                    'id' => 'canteen-sales',
+                    'title' => 'Sales trend (PKR)',
+                    'type' => 'bar',
+                    'series' => $this->sumSeries(
+                        CanteenSale::query()->where('status', 'posted'),
+                        'sold_at',
+                        'total_amount',
+                        $from,
+                        $to
+                    ),
+                ],
+                [
+                    'id' => 'canteen-buyer',
+                    'title' => 'By buyer type',
+                    'type' => 'bar',
+                    'series' => $byBuyer->map(fn ($r) => [
+                        'label' => ucfirst((string) ($r->buyer_type ?: 'other')),
+                        'value' => round((float) $r->total, 2),
+                    ])->values()->all(),
+                ],
+            ],
+        ];
     }
 
     /** @deprecated keep aliases for any leftover calls */

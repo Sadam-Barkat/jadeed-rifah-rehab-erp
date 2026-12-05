@@ -46,6 +46,23 @@ class VitalCondition
     }
 
     /**
+     * Same rule as Doctor Vitals board: live assess, else stored condition, else normal.
+     */
+    public static function resolveLevel(array $vitals, ?string $storedCondition = null): string
+    {
+        $level = self::assess($vitals)['level'];
+        if ($level === 'unrecorded') {
+            $fallback = $storedCondition ?: 'normal';
+
+            return in_array($fallback, ['emergency', 'serious', 'watch', 'normal'], true)
+                ? $fallback
+                : 'normal';
+        }
+
+        return $level;
+    }
+
+    /**
      * @return array<int, array{level: string, reason: string}|null>
      */
     private static function checks(array $v): array

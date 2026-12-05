@@ -50,60 +50,56 @@ export default function ProfileEditModal({ open, onClose }) {
     if (!open) return undefined
     let cancelled = false
 
-    async function loadFromDb() {
+    function applyUser(u) {
+      setForm({
+        name: u?.name || '',
+        father_name: u?.father_name || '',
+        date_of_birth: u?.date_of_birth || '',
+        address: u?.address || '',
+        city: u?.city || '',
+      })
+      setLocked({
+        role: u?.role || '',
+        email: u?.email || '',
+        cnic: u?.cnic || '',
+        staff_code: u?.staff_code || '',
+        phone: u?.phone || '',
+        gender: u?.gender || '',
+        photo_url: u?.photo_url || '',
+      })
+    }
+
+    // Instant open from cached auth user — no waiting on network
+    setPhotoFile(null)
+    setRemovePhoto(false)
+    if (user) {
+      applyUser(user)
+      setLoadingProfile(false)
+    } else {
       setLoadingProfile(true)
-      setPhotoFile(null)
-      setRemovePhoto(false)
+    }
+
+    async function softRefresh() {
       try {
         const data = await api('/me')
         if (cancelled) return
         const u = data.user || {}
         await refreshUser?.(u)
-        setForm({
-          name: u.name || '',
-          father_name: u.father_name || '',
-          date_of_birth: u.date_of_birth || '',
-          address: u.address || '',
-          city: u.city || '',
-        })
-        setLocked({
-          role: u.role || '',
-          email: u.email || '',
-          cnic: u.cnic || '',
-          staff_code: u.staff_code || '',
-          phone: u.phone || '',
-          gender: u.gender || '',
-          photo_url: u.photo_url || '',
-        })
+        applyUser(u)
       } catch (err) {
-        if (!cancelled) {
+        if (!cancelled && !user) {
           toast.error(err.message || 'Failed to load profile')
-          setForm({
-            name: user?.name || '',
-            father_name: user?.father_name || '',
-            date_of_birth: user?.date_of_birth || '',
-            address: user?.address || '',
-            city: user?.city || '',
-          })
-          setLocked({
-            role: user?.role || '',
-            email: user?.email || '',
-            cnic: user?.cnic || '',
-            staff_code: user?.staff_code || '',
-            phone: user?.phone || '',
-            gender: user?.gender || '',
-            photo_url: user?.photo_url || '',
-          })
         }
       } finally {
         if (!cancelled) setLoadingProfile(false)
       }
     }
 
-    loadFromDb()
+    softRefresh()
     return () => {
       cancelled = true
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
   function setField(key, value) {

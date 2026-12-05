@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
+import { formatPkrExact } from '../../lib/format'
 import { useAuth } from '../../context/AuthContext'
 import Button from '../../components/ui/Button'
 import Modal from '../../components/ui/Modal'
@@ -36,9 +37,13 @@ export default function PatientDetailPage() {
     location.state?.backTo ||
     (isReception
       ? '/app/reception?tab=pending'
-      : isAdmin
-        ? '/app/management?tab=patients&status=registered'
-        : '/app/patients')
+      : isAdmin && patient?.status === 'discharge_requested'
+        ? '/app/management?tab=patients&status=discharge_requested'
+        : isAdmin && patient?.status === 'discharged'
+          ? '/app/management?tab=patients&status=discharged'
+          : isAdmin
+            ? '/app/management?tab=patients&status=registered'
+            : '/app/patients')
 
   useEffect(() => {
     let cancelled = false
@@ -94,6 +99,31 @@ export default function PatientDetailPage() {
     }
   }
 
+  async function confirmDischarge() {
+    const admissionId = patient?.admission?.id
+    if (!admissionId) {
+      toast.error('No active admission found')
+      return
+    }
+    if (patient?.fee && !patient.fee.fee_cleared) {
+      toast.error(patient.fee.block_reason || 'Fees are not cleared.')
+      return
+    }
+    setSaving(true)
+    try {
+      const data = await api('/discharges', {
+        method: 'POST',
+        body: { admission_id: Number(admissionId) },
+      })
+      toast.success(data.message || 'Patient discharged')
+      navigate('/app/management?tab=patients&status=discharged', { replace: true })
+    } catch (err) {
+      toast.error(err.message || 'Confirm failed')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="page">
@@ -118,6 +148,10 @@ export default function PatientDetailPage() {
   const statusLabel = String(patient.status || '').replaceAll('_', ' ')
   const canDecide = isAdmin && patient.status === 'registered'
   const canAssignBed = isReception && patient.status === 'approved'
+  const showFeeBlock = Boolean(patient.admission || patient.fee)
+  const isDischargeView =
+    patient.status === 'discharge_requested' || patient.status === 'discharged'
+  const formTitle = isDischargeView ? 'Discharge clearance form' : 'Patient Registration Form'
 
   return (
     <div className="page patient-profile">
@@ -151,13 +185,13 @@ export default function PatientDetailPage() {
             </Link>
           ) : null}
           {isAdmin && patient.status === 'discharge_requested' ? (
-            <Link
-              className="ui-btn ui-btn-primary ui-btn-md"
-              to="/app/discharge"
-              state={{ patientId: patient.id, backTo }}
+            <Button
+              type="button"
+              disabled={saving || !patient.admission?.id}
+              onClick={confirmDischarge}
             >
-              Confirm discharge
-            </Link>
+              {saving ? 'Saving…' : 'Confirm discharge'}
+            </Button>
           ) : null}
           <Button type="button" variant="secondary" onClick={() => window.print()}>
             Print / PDF
@@ -171,10 +205,10 @@ export default function PatientDetailPage() {
       <div className="gov-form" id="patient-print">
         <header className="gov-form-head">
           <div className="gov-brand-row">
-            <img className="gov-brand-logo" src="/brand/jadeed-logo.png?v=6" alt="" />
+            <img className="gov-brand-logo" src="/brand/jadeed-logo.png?v=7" alt="" />
             <p className="gov-org">Jadeed Rifah Rehab &amp; Care Center</p>
           </div>
-          <h2 className="gov-title">Patient Registration Form</h2>
+          <h2 className="gov-title">{formTitle}</h2>
           <p className="gov-meta">
             {patient.patient_code}
             {' · '}
@@ -247,6 +281,33 @@ export default function PatientDetailPage() {
           <Cell label="Guardian phone" value={guardian?.phone} />
           <Cell label="Guardian CNIC" value={guardian?.cnic} />
           <Cell label="Guardian address" value={guardian?.address} span={2} />
+          {showFeeBlock ? (
+            <>
+              <Cell label="Joined" value={patient.admission?.admitted_at_label || patient.admission?.admitted_at} />
+              <Cell
+                label="Bed"
+                value={
+                  [patient.admission?.room_name, patient.admission?.bed_code].filter(Boolean).join(' · ') ||
+                  null
+                }
+              />
+              <Cell label="Package" value={patient.admission?.package_name} />
+              <Cell label="Total fee" value={patient.fee ? formatPkrExact(patient.fee.total_fee) : null} />
+              <Cell label="Paid" value={patient.fee ? formatPkrExact(patient.fee.paid_amount) : null} />
+              <Cell label="Remaining" value={patient.fee ? formatPkrExact(patient.fee.balance) : null} />
+              <Cell
+                label="Fee status"
+                value={
+                  patient.fee
+                    ? patient.fee.fee_cleared
+                      ? 'Cleared'
+                      : patient.fee.block_reason || 'Not cleared'
+                    : null
+                }
+                span={2}
+              />
+            </>
+          ) : null}
         </section>
       </div>
 

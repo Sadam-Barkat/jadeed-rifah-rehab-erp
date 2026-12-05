@@ -5,8 +5,6 @@ namespace Database\Seeders;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\Hash;
-
 class RoleUserSeeder extends Seeder
 {
     public function run(): void
@@ -19,7 +17,9 @@ class RoleUserSeeder extends Seeder
             'admin-finance',
             'admin-visitors',
             'admin-staff',
+            'admin-staff-activity',
             'users',
+            'monthly-report',
             'settings',
             'logs',
             'patients',
@@ -31,23 +31,24 @@ class RoleUserSeeder extends Seeder
 
         $roleModules = [
             'admin' => $adminModules,
-            'receptionist' => ['reception', 'registration', 'admission', 'patients', 'beds'],
-            'gatekeeper' => ['visitors'],
+            'receptionist' => ['reception', 'registration', 'admission', 'patients', 'beds', 'monthly-report'],
+            'gatekeeper' => ['visitors', 'monthly-report'],
             'consultant-psychiatrist' => [
                 'patients', 'medical-records', 'doctors', 'nursing',
-                'treatment', 'discharge',
+                'treatment', 'discharge', 'monthly-report',
             ],
             'medical-officer' => [
                 'patients', 'medical-records', 'doctors', 'nursing',
-                'treatment', 'discharge',
+                'treatment', 'discharge', 'monthly-report',
             ],
-            'nurse' => ['patients', 'nursing', 'medical-records'],
-            'finance' => ['billing'],
-            'dispenser' => ['pharmacy'],
-            'inventory-manager' => ['inventory'],
-            'cook' => ['inventory'],
-            'clinical-psychologist' => ['psychology', 'patients'],
-            'maulana' => ['spiritual', 'patients'],
+            'nurse' => ['patients', 'nursing', 'medical-records', 'monthly-report'],
+            'finance' => ['billing', 'monthly-report'],
+            'dispenser' => ['pharmacy', 'monthly-report'],
+            'inventory-manager' => ['inventory', 'monthly-report'],
+            'cook' => ['inventory', 'monthly-report'],
+            'canteen' => ['canteen', 'monthly-report'],
+            'clinical-psychologist' => ['psychology', 'patients', 'monthly-report'],
+            'maulana' => ['spiritual', 'patients', 'monthly-report'],
             'security-guard' => [],
             'cleaner' => [],
         ];
@@ -63,6 +64,7 @@ class RoleUserSeeder extends Seeder
             'dispenser' => 'Dispenser',
             'inventory-manager' => 'Inventory Manager',
             'cook' => 'Cook',
+            'canteen' => 'Canteen',
             'clinical-psychologist' => 'Clinical Psychologist / Manager',
             'maulana' => 'Maulana / Islamic Scholar',
             'security-guard' => 'Security Guard',
@@ -179,6 +181,14 @@ class RoleUserSeeder extends Seeder
                 'phone' => '03001110009',
             ],
             [
+                'email' => 'canteen@jadeed.local',
+                'staff_code' => 'CAN-0001',
+                'name' => 'Canteen Staff',
+                'password' => 'Canteen@123',
+                'role' => 'canteen',
+                'phone' => '03001110015',
+            ],
+            [
                 'email' => 'psychologist@jadeed.local',
                 'staff_code' => 'CPM-0001',
                 'name' => 'Ayesha Maheen',
@@ -214,7 +224,8 @@ class RoleUserSeeder extends Seeder
                     'staff_code' => $row['staff_code'],
                     'name' => $row['name'],
                     'phone' => $row['phone'],
-                    'password' => Hash::make($row['password']),
+                    // Plain text — User model `hashed` cast hashes once (avoid double-hash).
+                    'password' => $row['password'],
                     'role_id' => $roleId,
                     'is_active' => true,
                     'must_change_password' => false,

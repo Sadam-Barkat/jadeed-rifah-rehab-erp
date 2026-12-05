@@ -183,36 +183,38 @@ export default function MedicineSlipPage() {
               ) : null}
             </dl>
 
-            <table className="data-table" style={{ marginTop: 12, minWidth: 0 }}>
-              <thead>
-                <tr>
-                  <th>Medicine</th>
-                  <th>Qty</th>
-                  <th>Dosage</th>
-                  <th>When to give</th>
-                  <th>Instructions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(rx.items || []).map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      {item.medicine_name}
-                      {item.medicine?.strength ? (
-                        <>
-                          <br />
-                          <small>{item.medicine.strength}</small>
-                        </>
-                      ) : null}
-                    </td>
-                    <td>{item.dispensed_qty || item.quantity}</td>
-                    <td>{item.dosage || '—'}</td>
-                    <td>{item.frequency || '—'}</td>
-                    <td>{item.instructions || '—'}</td>
+            <div className="medicine-slip-table-scroll">
+              <table className="data-table medicine-slip-table">
+                <thead>
+                  <tr>
+                    <th>Medicine</th>
+                    <th>Qty</th>
+                    <th>Dosage</th>
+                    <th>When to give</th>
+                    <th>Instructions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {(rx.items || []).map((item) => (
+                    <tr key={item.id}>
+                      <td>
+                        {item.medicine_name}
+                        {item.medicine?.strength ? (
+                          <>
+                            <br />
+                            <small>{item.medicine.strength}</small>
+                          </>
+                        ) : null}
+                      </td>
+                      <td>{item.dispensed_qty || item.quantity}</td>
+                      <td>{item.dosage || '—'}</td>
+                      <td>{item.frequency || '—'}</td>
+                      <td>{item.instructions || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </section>
       )}

@@ -106,15 +106,22 @@ class InventoryMovementController extends Controller
 
         $itemPreview = InventoryItem::query()->findOrFail($data['inventory_item_id']);
         $isBedsItem = $itemPreview->category === 'beds';
+        $isKitchenItem = $itemPreview->category === 'kitchen';
 
         if ($isCook) {
-            if ($data['type'] !== 'out' || $itemPreview->category !== 'kitchen') {
-                return response()->json(['message' => 'Cooks can only use kitchen stock.'], 403);
+            if (! $isKitchenItem || ! in_array($data['type'], ['in', 'out'], true)) {
+                return response()->json(['message' => 'Cooks can only add or use kitchen stock.'], 403);
             }
-            $data['purpose'] = 'kitchen_use';
-            $data['department'] = 'kitchen';
+            if ($data['type'] === 'out') {
+                $data['purpose'] = 'kitchen_use';
+                $data['department'] = 'kitchen';
+            } else {
+                $data['purpose'] = 'purchase';
+            }
             $data['bed_id'] = null;
             $data['bed_action'] = null;
+        } elseif ($isKitchenItem) {
+            return response()->json(['message' => 'Kitchen stock is managed by cook only.'], 403);
         }
 
         if ($data['type'] === 'in') {

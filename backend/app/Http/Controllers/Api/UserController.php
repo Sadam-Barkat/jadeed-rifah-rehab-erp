@@ -4,13 +4,16 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Role;
+use App\Models\StaffInactivePeriod;
 use App\Models\User;
 use App\Support\AttendanceOnlyStaff;
 use App\Support\Audit;
 use App\Support\PkPhone;
 use App\Support\SecureUpload;
+use App\Support\StaffExperience;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -58,28 +61,31 @@ class UserController extends Controller
     {
         $perPage = min(max((int) $request->integer('per_page', 20), 1), 50);
 
-        $query = User::query()
-            ->with('role')
-            ->whereHas('role', fn ($q) => $q->whereIn('slug', self::STAFF_ROLE_SLUGS))
-            ->latest();
-
-        if ($request->has('is_active')) {
-            $query->where('is_active', $request->boolean('is_active'));
-        }
+        $base = User::query()
+            ->whereHas('role', fn ($q) => $q->whereIn('slug', self::STAFF_ROLE_SLUGS));
 
         if ($roleSlug = trim((string) $request->get('role', ''))) {
             if (in_array($roleSlug, self::STAFF_ROLE_SLUGS, true)) {
-                $query->whereHas('role', fn ($q) => $q->where('slug', $roleSlug));
+                $base->whereHas('role', fn ($q) => $q->where('slug', $roleSlug));
             }
         }
 
         if ($search = trim((string) $request->get('search', ''))) {
-            $query->where(function ($q) use ($search) {
+            $base->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('email', 'like', "%{$search}%")
                     ->orWhere('phone', 'like', "%{$search}%")
                     ->orWhere('staff_code', 'like', "%{$search}%");
             });
+        }
+
+        $activeCount = (clone $base)->where('is_active', true)->count();
+        $inactiveCount = (clone $base)->where('is_active', false)->count();
+
+        $query = (clone $base)->with(['role', 'inactivePeriods'])->latest();
+
+        if ($request->has('is_active')) {
+            $query->where('is_active', $request->boolean('is_active'));
         }
 
         $paginator = $query->paginate($perPage);
@@ -91,6 +97,9 @@ class UserController extends Controller
                 'last_page' => $paginator->lastPage(),
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
+                'active_count' => $activeCount,
+                'inactive_count' => $inactiveCount,
+                'all_count' => $activeCount + $inactiveCount,
             ],
         ]);
     }
@@ -178,7 +187,7 @@ class UserController extends Controller
 
     public function show(User $user): JsonResponse
     {
-        $user->loadMissing('role');
+        $user->loadMissing(['role', 'inactivePeriods']);
         if (! in_array($user->role?->slug, self::STAFF_ROLE_SLUGS, true)) {
             return response()->json(['message' => 'Staff not found.'], 404);
         }
@@ -267,8 +276,32 @@ class UserController extends Controller
             $payload['photo_path'] = SecureUpload::storeImage($request->file('photo'), 'staff-photos', 'staff_');
         }
 
-        $user->update($payload);
-        $user->load('role');
+        $wasActive = (bool) $user->is_active;
+        $willToggle = array_key_exists('is_active', $payload) && (bool) $payload['is_active'] !== $wasActive;
+
+        DB::transaction(function () use ($user, $payload, $wasActive, $willToggle, $request) {
+            $user->update($payload);
+            if ($willToggle) {
+                if ($wasActive) {
+                    $this->openInactivePeriod($user, $request->user()?->id, null);
+                    $user->tokens()->delete();
+                } else {
+                    $this->closeInactivePeriod($user, $request->user()?->id);
+                }
+            }
+        });
+
+        $user->load(['role', 'inactivePeriods']);
+
+        if ($willToggle) {
+            Audit::log(
+                $wasActive ? 'user.deactivate' : 'user.reactivate',
+                'users',
+                'user',
+                $user->id,
+                ($wasActive ? 'Deactivated' : 'Reactivated')." staff {$user->email}"
+            );
+        }
 
         $response = [
             'message' => 'User updated',
@@ -282,25 +315,115 @@ class UserController extends Controller
         return response()->json($response);
     }
 
+    /** End employment — keep DB row, stop login, pause experience clock. */
     public function destroy(Request $request, User $user): JsonResponse
     {
-        if ($request->user()->id === $user->id) {
-            return response()->json(['message' => 'You cannot delete your own account.'], 422);
+        return $this->deactivate($request, $user);
+    }
+
+    public function deactivate(Request $request, User $user): JsonResponse
+    {
+        $user->loadMissing('role');
+        if (! in_array($user->role?->slug, self::STAFF_ROLE_SLUGS, true)) {
+            return response()->json(['message' => 'Staff not found.'], 404);
         }
 
-        $email = $user->email;
-        $id = $user->id;
-        $user->tokens()->delete();
-        $user->delete();
+        if ($request->user()->id === $user->id) {
+            return response()->json(['message' => 'You cannot end your own employment.'], 422);
+        }
 
-        Audit::log('user.delete', 'users', 'user', $id, "Deleted staff {$email}");
+        if (! $user->is_active) {
+            return response()->json([
+                'message' => 'Staff is already inactive.',
+                'data' => $this->payload($user->load('inactivePeriods')),
+            ]);
+        }
 
-        return response()->json(['message' => 'Staff deleted']);
+        $data = $request->validate([
+            'reason' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        DB::transaction(function () use ($user, $request, $data) {
+            $user->tokens()->delete();
+            $user->update(['is_active' => false]);
+            $this->openInactivePeriod($user, $request->user()?->id, $data['reason'] ?? null);
+        });
+
+        Audit::log('user.deactivate', 'users', 'user', $user->id, "Ended employment for {$user->email}");
+
+        return response()->json([
+            'message' => 'Staff marked inactive. Record kept for certificate and history.',
+            'data' => $this->payload($user->fresh(['role', 'inactivePeriods'])),
+        ]);
+    }
+
+    /** Rehire / resume — inactive gap does not count toward experience. */
+    public function reactivate(Request $request, User $user): JsonResponse
+    {
+        $user->loadMissing('role');
+        if (! in_array($user->role?->slug, self::STAFF_ROLE_SLUGS, true)) {
+            return response()->json(['message' => 'Staff not found.'], 404);
+        }
+
+        if ($user->is_active) {
+            return response()->json([
+                'message' => 'Staff is already active.',
+                'data' => $this->payload($user->load('inactivePeriods')),
+            ]);
+        }
+
+        DB::transaction(function () use ($user, $request) {
+            $user->update(['is_active' => true]);
+            $this->closeInactivePeriod($user, $request->user()?->id);
+        });
+
+        Audit::log('user.reactivate', 'users', 'user', $user->id, "Reactivated staff {$user->email}");
+
+        return response()->json([
+            'message' => 'Staff reactivated. Inactive time is excluded from experience.',
+            'data' => $this->payload($user->fresh(['role', 'inactivePeriods'])),
+        ]);
+    }
+
+    private function openInactivePeriod(User $user, ?int $byUserId, ?string $reason): void
+    {
+        $open = StaffInactivePeriod::query()
+            ->where('user_id', $user->id)
+            ->whereNull('reactivated_at')
+            ->exists();
+        if ($open) {
+            return;
+        }
+
+        StaffInactivePeriod::query()->create([
+            'user_id' => $user->id,
+            'deactivated_at' => now(),
+            'reason' => $reason,
+            'deactivated_by' => $byUserId,
+        ]);
+    }
+
+    private function closeInactivePeriod(User $user, ?int $byUserId): void
+    {
+        StaffInactivePeriod::query()
+            ->where('user_id', $user->id)
+            ->whereNull('reactivated_at')
+            ->orderByDesc('deactivated_at')
+            ->limit(1)
+            ->update([
+                'reactivated_at' => now(),
+                'reactivated_by' => $byUserId,
+            ]);
     }
 
     private function payload(User $user): array
     {
         $joined = $user->joined_on ?: $user->created_at?->toDateString();
+        $periods = $user->relationLoaded('inactivePeriods')
+            ? $user->inactivePeriods
+            : $user->inactivePeriods()->orderBy('deactivated_at')->get();
+        $exp = StaffExperience::for($user, $periods);
+        $open = $periods->first(fn (StaffInactivePeriod $p) => $p->reactivated_at === null);
 
         return [
             'id' => $user->id,
@@ -320,6 +443,13 @@ class UserController extends Controller
             'must_change_password' => (bool) $user->must_change_password,
             'joined_at' => $joined,
             'joined_at_label' => $joined ? \Carbon\Carbon::parse($joined)->format('d M Y') : null,
+            'service_end' => $exp['service_end'],
+            'service_end_label' => $exp['service_end_label'],
+            'experience_months' => $exp['months'],
+            'experience_label' => $exp['label'],
+            'deactivated_at' => $open?->deactivated_at?->toDateString(),
+            'deactivated_at_label' => $open?->deactivated_at?->format('d M Y'),
+            'deactivate_reason' => $open?->reason,
             'photo_url' => SecureUpload::url($user->photo_path),
             'role' => [
                 'id' => $user->role?->id,

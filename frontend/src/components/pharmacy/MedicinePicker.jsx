@@ -79,7 +79,13 @@ export default function MedicinePicker({
         if (debounced) q.set('search', debounced)
         const res = await api(`/medicines?${q}`)
         if (cancelled) return
-        setItems(res.data || [])
+        const rows = (res.data || []).filter((m) => {
+          if (m.is_expired) return false
+          if (Number(m.stock_qty || 0) <= 0) return false
+          if (medicineExpiryInfo(m.expiry_date)) return false
+          return true
+        })
+        setItems(rows)
         setLastPage(res.meta?.last_page || 1)
         if (Array.isArray(res.meta?.categories) && res.meta.categories.length) {
           setCategories(res.meta.categories)
@@ -98,12 +104,16 @@ export default function MedicinePicker({
 
   function handlePick(med) {
     const stock = Number(med.stock_qty || 0)
-    const expired = medicineExpiryInfo(med.expiry_date)
+    const expired = med.is_expired || medicineExpiryInfo(med.expiry_date)
     if (stock <= 0) {
       toast.error(`${med.name} is out of stock. Available: 0`)
-    } else if (expired) {
-      toast.error(`${med.name}: ${expired.label}`)
-    } else if (med.low_stock) {
+      return
+    }
+    if (expired) {
+      toast.error(`${med.name}: ${expired?.label || 'Medicine expired'}`)
+      return
+    }
+    if (med.low_stock) {
       toast.message(`${med.name} · Available: ${stock} ${med.unit || ''}`.trim())
     }
     onSelect?.(med)

@@ -1,48 +1,106 @@
-import { useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
+import { formatPkrExact } from '../../lib/format'
 import { useAuth } from '../../context/AuthContext'
 import Button from '../../components/ui/Button'
+import Modal from '../../components/ui/Modal'
 import { SkeletonCards } from '../../components/ui/Skeleton'
 import '../pages.css'
 
-const emptyForm = {
-  admission_id: '',
-  final_summary: '',
-  aftercare_instructions: '',
-  follow_up_date: '',
-  belongings_handover: '',
-  family_handover: '',
-  fee_clearance_notes: '',
+const STAGE_TABS = [
+  { value: 'patients', label: 'Patients' },
+  { value: 'pending', label: 'Request pending' },
+  { value: 'discharged', label: 'Discharged' },
+]
+
+function badgeClass(level) {
+  if (level === 'emergency') return 'badge badge-emergency'
+  if (level === 'serious') return 'badge badge-danger'
+  if (level === 'watch') return 'badge badge-warn'
+  if (level === 'normal') return 'badge badge-ok'
+  if (level === 'pending') return 'badge badge-warn'
+  if (level === 'discharged') return 'badge badge-success'
+  return 'badge badge-muted'
+}
+
+function conditionLabel(level) {
+  if (level === 'serious') return 'Critical'
+  if (level === 'emergency') return 'Emergency'
+  if (level === 'watch') return 'Watch'
+  if (level === 'normal') return 'Normal'
+  if (level === 'pending') return 'Request pending'
+  if (level === 'discharged') return 'Discharged'
+  return level || '—'
 }
 
 export default function DischargePage() {
   const location = useLocation()
+  const navigate = useNavigate()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { user } = useAuth()
   const isAdmin = user?.role_slug === 'admin'
+  const isConsultant =
+    user?.role_slug === 'consultant-psychiatrist'
+    || user?.role_slug === 'medical-officer'
+    || user?.role_slug === 'doctor'
+
+  const defaultStage = isAdmin ? 'pending' : 'patients'
+  const requestedRaw = searchParams.get('stage') || defaultStage
+  const requested = requestedRaw === 'normal' ? 'patients' : requestedRaw
+  const activeStage = STAGE_TABS.some((t) => t.value === requested) ? requested : defaultStage
+
+  const backTo = location.state?.backTo
+  const presetAdmissionId = location.state?.admissionId
+    ? String(location.state.admissionId)
+    : ''
+
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [admissions, setAdmissions] = useState([])
-  const [discharges, setDischarges] = useState([])
-  const [form, setForm] = useState(emptyForm)
-  const backTo = location.state?.backTo
+  const [rows, setRows] = useState([])
+  const [counts, setCounts] = useState({
+    patients: 0,
+    pending: 0,
+    discharged: 0,
+  })
+  const [search, setSearch] = useState('')
+  const [debounced, setDebounced] = useState('')
+  const [selected, setSelected] = useState(null)
 
-  function setField(key, value) {
-    setForm((prev) => ({ ...prev, [key]: value }))
-  }
+  const tabs = useMemo(() => {
+    if (isAdmin) {
+      return STAGE_TABS.filter((t) => t.value === 'pending' || t.value === 'discharged')
+    }
+    return STAGE_TABS
+  }, [isAdmin])
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebounced(search.trim()), 350)
+    return () => clearTimeout(t)
+  }, [search])
 
   async function load() {
     setLoading(true)
     try {
-      const [admRes, disRes] = await Promise.all([
-        api('/admissions?status=active&per_page=50'),
-        api('/discharges?per_page=20'),
-      ])
-      setAdmissions(admRes.data || [])
-      setDischarges(disRes.data || [])
+      const q = new URLSearchParams({ stage: activeStage })
+      if (debounced) q.set('search', debounced)
+      const res = await api(`/discharges/board?${q}`)
+      const list = res.data || []
+      setRows(list)
+      if (res.meta?.counts) {
+        setCounts({
+          patients: Number(res.meta.counts.patients ?? res.meta.counts.normal ?? 0),
+          pending: Number(res.meta.counts.pending || 0),
+          discharged: Number(res.meta.counts.discharged || 0),
+        })
+      }
+      if (presetAdmissionId) {
+        const hit = list.find((r) => String(r.admission_id) === presetAdmissionId)
+        if (hit) setSelected(hit)
+      }
     } catch (err) {
-      toast.error(err.message || 'Failed to load discharge data')
+      toast.error(err.message || 'Failed to load discharge board')
     } finally {
       setLoading(false)
     }
@@ -50,182 +108,286 @@ export default function DischargePage() {
 
   useEffect(() => {
     load()
-  }, [])
+  }, [activeStage, debounced])
 
-  async function handleSubmit(e) {
-    e.preventDefault()
+  function setStage(value) {
+    const next = new URLSearchParams(searchParams)
+    next.set('stage', value)
+    setSearchParams(next, { replace: true })
+    setSelected(null)
+  }
+
+  async function openCard(row) {
+    if (row.stage === 'discharged' || activeStage === 'discharged') {
+      setSelected(row)
+      return
+    }
+    try {
+      const res = await api(`/discharges/clearance/${row.admission_id}`)
+      setSelected({
+        ...(res.data || row),
+        condition: res.data?.condition || row.condition,
+        condition_label: res.data?.condition_label || row.condition_label,
+        stage: row.stage || activeStage,
+      })
+    } catch (err) {
+      toast.error(err.message || 'Failed to load details')
+    }
+  }
+
+  const feeCleared = Boolean(selected?.fee?.fee_cleared)
+  const isPatientsTab = activeStage === 'patients'
+  const isPending = activeStage === 'pending' || selected?.stage === 'pending'
+  const isDischarged = activeStage === 'discharged' || selected?.stage === 'discharged'
+  const canRequest = isConsultant && isPatientsTab && !isPending && !isDischarged
+  const canConfirm = isAdmin && isPending
+
+  async function notifyFinance() {
+    if (!selected?.admission_id) return
     setSaving(true)
     try {
-      if (isAdmin) {
-        const data = await api('/discharges', {
-          method: 'POST',
-          body: {
-            admission_id: Number(form.admission_id),
-            final_summary: form.final_summary || null,
-            aftercare_instructions: form.aftercare_instructions || null,
-            follow_up_date: form.follow_up_date || null,
-            belongings_handover: form.belongings_handover || null,
-            family_handover: form.family_handover || null,
-            fee_clearance_notes: form.fee_clearance_notes || null,
-          },
-        })
-        toast.success(`Discharge ${data.data.discharge_code} completed`)
-      } else {
-        await api('/discharges/request', {
-          method: 'POST',
-          body: {
-            admission_id: Number(form.admission_id),
-            final_summary: form.final_summary || null,
-          },
-        })
-        toast.success('Discharge requested — waiting for admin')
-      }
-      setForm(emptyForm)
-      load()
+      const data = await api('/discharges/notify-finance', {
+        method: 'POST',
+        body: { admission_id: Number(selected.admission_id) },
+      })
+      toast.success(data.message || 'Finance notified')
+      setSelected(null)
     } catch (err) {
-      toast.error(err.message || 'Discharge failed')
+      toast.error(err.message || 'Could not notify Finance')
     } finally {
       setSaving(false)
     }
   }
 
+  async function requestDischarge() {
+    if (!selected?.admission_id) return
+    setSaving(true)
+    try {
+      await api('/discharges/request', {
+        method: 'POST',
+        body: { admission_id: Number(selected.admission_id) },
+      })
+      toast.success('Discharge requested — waiting for admin')
+      setSelected(null)
+      setStage('pending')
+    } catch (err) {
+      toast.error(err.message || 'Request failed')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function confirmDischarge() {
+    if (!selected?.admission_id) return
+    setSaving(true)
+    try {
+      const data = await api('/discharges', {
+        method: 'POST',
+        body: { admission_id: Number(selected.admission_id) },
+      })
+      toast.success(`Discharge ${data.data.discharge_code} completed`)
+      setSelected(null)
+      if (backTo) {
+        navigate(backTo, { replace: true })
+      } else {
+        setStage('discharged')
+        await load()
+      }
+    } catch (err) {
+      toast.error(err.message || 'Confirm failed')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const emptyCopy = useMemo(() => {
+    const label = STAGE_TABS.find((t) => t.value === activeStage)?.label || 'this'
+    return `No ${label.toLowerCase()} patients.`
+  }, [activeStage])
+
+  const detailRows = selected
+    ? [
+        ['Code', selected.patient?.patient_code || '—'],
+        ['Phone', selected.patient?.phone || '—'],
+        ['Joined', selected.admitted_at_label || '—'],
+        [
+          'Bed',
+          [selected.room_name, selected.bed_code].filter(Boolean).join(' · ') || '—',
+        ],
+        ['Package', selected.package_name || '—'],
+        ['Condition', conditionLabel(selected.condition || activeStage)],
+        ...(isDischarged
+          ? [
+              ['Discharged', selected.discharged_at_label || '—'],
+              ['Discharge code', selected.discharge_code || '—'],
+            ]
+          : [
+              ['Total fee', formatPkrExact(selected.fee?.total_fee)],
+              ['Paid', formatPkrExact(selected.fee?.paid_amount)],
+              ['Remaining', formatPkrExact(selected.fee?.balance)],
+              ['Fee status', feeCleared ? 'Cleared' : 'Not cleared'],
+            ]),
+      ]
+    : []
+
   return (
     <div className="page">
-      <div className="page-header">
+      <div className="page-header no-print">
         <div>
           <p className="eyebrow">Patient Care</p>
-          <h2>Discharge & Aftercare</h2>
+          <h2>Discharge</h2>
         </div>
-        {backTo ? (
-          <div className="page-actions">
-            <Link className="ui-btn ui-btn-back ui-btn-md" to={backTo}>Back</Link>
-          </div>
-        ) : null}
+        <div className="page-actions">
+          {backTo ? (
+            <Link className="ui-btn ui-btn-back ui-btn-md" to={backTo}>
+              Back
+            </Link>
+          ) : null}
+        </div>
       </div>
 
-      {loading ? (
-        <SkeletonCards count={2} />
-      ) : (
-        <>
-          <form className="panel form-grid" onSubmit={handleSubmit}>
-            <div className="ui-field full">
-              <label htmlFor="admission_id">Active admission</label>
-              <select
-                id="admission_id"
-                className="ui-select"
-                required
-                value={form.admission_id}
-                onChange={(e) => setField('admission_id', e.target.value)}
+      <section className="panel no-print">
+        <div className="panel-head">
+          <h3>Patients</h3>
+        </div>
+
+        <div className="page-tabs" role="tablist" aria-label="Discharge stages">
+          {tabs.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              role="tab"
+              aria-selected={activeStage === tab.value}
+              className={`page-tab${activeStage === tab.value ? ' is-active' : ''}`}
+              onClick={() => setStage(tab.value)}
+            >
+              {tab.label} ({counts[tab.value] ?? 0})
+            </button>
+          ))}
+        </div>
+
+        <div className="list-toolbar petty-list-toolbar">
+          <input
+            className="ui-input"
+            type="search"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search patient or code"
+            aria-label="Search patients"
+          />
+        </div>
+
+        {loading ? (
+          <SkeletonCards count={4} />
+        ) : rows.length === 0 ? (
+          <p className="panel-copy">{emptyCopy}</p>
+        ) : (
+          <div className="scroll-panel entity-card-grid">
+            {rows.map((row) => (
+              <button
+                key={`${row.admission_id}-${row.discharge_id || row.condition || activeStage}`}
+                type="button"
+                className="entity-card fees-click-card"
+                onClick={() => openCard(row)}
               >
-                <option value="">Select admission</option>
-                {admissions.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.admission_code} · {a.patient?.full_name} · {a.bed?.bed_code}
-                  </option>
-                ))}
-              </select>
-            </div>
+                <div className="entity-card-top">
+                  <div>
+                    <p className="entity-card-code">
+                      {row.patient?.patient_code || row.admission_code || '—'}
+                    </p>
+                    <h3>{row.patient?.full_name || 'Patient'}</h3>
+                  </div>
+                  <span className={badgeClass(row.condition || activeStage)}>
+                    {conditionLabel(row.condition || activeStage)}
+                  </span>
+                </div>
+                <dl className="entity-card-meta">
+                  <div>
+                    <dt>Bed</dt>
+                    <dd>
+                      {[row.room_name, row.bed_code].filter(Boolean).join(' · ') || '—'}
+                    </dd>
+                  </div>
+                  {activeStage === 'discharged' ? (
+                    <div>
+                      <dt>Discharged</dt>
+                      <dd>{row.discharged_at_label || '—'}</dd>
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <dt>Joined</dt>
+                        <dd>{row.admitted_at_label || '—'}</dd>
+                      </div>
+                      <div>
+                        <dt>Fee</dt>
+                        <dd>
+                          {row.fee?.fee_cleared
+                            ? 'Cleared'
+                            : formatPkrExact(row.fee?.balance ?? 0)}
+                        </dd>
+                      </div>
+                    </>
+                  )}
+                </dl>
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
 
-            <div className="ui-field full">
-              <label htmlFor="final_summary">Final summary</label>
-              <input
-                id="final_summary"
-                className="ui-input"
-                value={form.final_summary}
-                onChange={(e) => setField('final_summary', e.target.value)}
-              />
-            </div>
-            <div className="ui-field full">
-              <label htmlFor="aftercare_instructions">Aftercare instructions</label>
-              <input
-                id="aftercare_instructions"
-                className="ui-input"
-                value={form.aftercare_instructions}
-                onChange={(e) => setField('aftercare_instructions', e.target.value)}
-              />
-            </div>
-            <div className="ui-field">
-              <label htmlFor="follow_up_date">Follow-up date</label>
-              <input
-                id="follow_up_date"
-                type="date"
-                className="ui-input"
-                value={form.follow_up_date}
-                onChange={(e) => setField('follow_up_date', e.target.value)}
-              />
-            </div>
-            <div className="ui-field">
-              <label htmlFor="fee_clearance_notes">Fee clearance</label>
-              <input
-                id="fee_clearance_notes"
-                className="ui-input"
-                value={form.fee_clearance_notes}
-                onChange={(e) => setField('fee_clearance_notes', e.target.value)}
-              />
-            </div>
-            <div className="ui-field">
-              <label htmlFor="belongings_handover">Belongings handover</label>
-              <input
-                id="belongings_handover"
-                className="ui-input"
-                value={form.belongings_handover}
-                onChange={(e) => setField('belongings_handover', e.target.value)}
-              />
-            </div>
-            <div className="ui-field">
-              <label htmlFor="family_handover">Family handover</label>
-              <input
-                id="family_handover"
-                className="ui-input"
-                value={form.family_handover}
-                onChange={(e) => setField('family_handover', e.target.value)}
-              />
-            </div>
-
-            <div className="form-actions full">
-              <Button type="submit" disabled={saving || !admissions.length}>
-                {saving ? 'Saving...' : isAdmin ? 'Confirm discharge' : 'Request discharge'}
-              </Button>
-            </div>
-          </form>
-
-          <section className="panel">
-            <div className="panel-head">
-              <h3>Recent discharges</h3>
-            </div>
-            {discharges.length === 0 ? (
-              <p className="panel-copy">No discharges yet.</p>
-            ) : (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Code</th>
-                      <th>Patient</th>
-                      <th>Admission</th>
-                      <th>Follow-up</th>
-                      <th>Discharged</th>
+      <Modal
+        open={Boolean(selected)}
+        title={selected?.patient?.full_name || 'Patient'}
+        size="lg"
+        hideFooter
+        onClose={() => !saving && setSelected(null)}
+      >
+        {selected ? (
+          <div className="discharge-modal-body">
+            <div className="table-wrap">
+              <table className="data-table discharge-detail-table">
+                <tbody>
+                  {detailRows.map(([label, value]) => (
+                    <tr key={label}>
+                      <th scope="row">{label}</th>
+                      <td>{value}</td>
                     </tr>
-                  </thead>
-                  <tbody>
-                    {discharges.map((d) => (
-                      <tr key={d.id}>
-                        <td>{d.discharge_code}</td>
-                        <td>
-                          {d.patient?.patient_code} · {d.patient?.full_name}
-                        </td>
-                        <td>{d.admission?.admission_code}</td>
-                        <td>{d.follow_up_date || '—'}</td>
-                        <td>{d.discharged_at}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>
-        </>
-      )}
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {canRequest && !feeCleared ? (
+              <p className="panel-copy discharge-fee-warn">{selected.fee?.block_reason}</p>
+            ) : null}
+
+            <div className="form-actions discharge-detail-actions">
+              <Button type="button" variant="ghost" disabled={saving} onClick={() => setSelected(null)}>
+                Close
+              </Button>
+
+              {canRequest && !feeCleared ? (
+                <Button type="button" disabled={saving} onClick={notifyFinance}>
+                  {saving ? 'Sending…' : 'Notify Finance'}
+                </Button>
+              ) : null}
+
+              {canRequest && feeCleared ? (
+                <Button type="button" disabled={saving} onClick={requestDischarge}>
+                  {saving ? 'Sending…' : 'Send request to Admin'}
+                </Button>
+              ) : null}
+
+              {canConfirm ? (
+                <Button type="button" disabled={saving || !feeCleared} onClick={confirmDischarge}>
+                  {saving ? 'Saving…' : 'Confirm discharge'}
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </Modal>
     </div>
   )
 }

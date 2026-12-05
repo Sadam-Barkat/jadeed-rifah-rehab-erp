@@ -11,7 +11,7 @@ Logout after each role, then login the next. Same passwords as seeded.
 | 1 | Admin | `admin@jadeed.local` | `Admin@123` | Overview tabs + Management Staff/Patients + Settings/Logs |
 | 2 | Receptionist | `reception@jadeed.local` | `Reception@123` | Register → Pending → Assign bed → Admitted |
 | 3 | Gatekeeper | `gate@jadeed.local` | `Gate@123` | Staff Attendance + Visitors |
-| 4 | Consultant Psychiatrist | `psychiatrist@jadeed.local` | `Psychiatrist@123` | Prescribe · Rounds · Vitals |
+| 4 | Consultant Psychiatrist | `psychiatrist@jadeed.local` | `Psychiatrist@123` | Vitals · Prescribe · Rounds · Discharge |
 | 5 | Medical Officer | `mo@jadeed.local` | `MO@123` | Same clinical tabs (MO focus) |
 | 6 | Nurse | `nurse@jadeed.local` | `Nurse@123` | Medicine slips · Given · Vitals |
 | 7 | Finance | `finance@jadeed.local` | `Finance@123` | Fees & payments · Petty · Facility bills |
@@ -41,13 +41,15 @@ Demo data: ~10 rows per major list. Extra staff: Admin → Management only (no s
 
 ## Roles
 
-1. Admin — Overview tabs (Patients, Pharmacy, Inventory, Finance, Visitors, Staff) + Management + Settings + Logs  
+1. Admin — Overview tabs (Patients, Pharmacy, Inventory, Finance, Visitors, Staff, **Staff activity**) + Management + Settings + Logs  
+   **Staff activity:** today/range cards for doctor rounds, prescriptions, meds given, vitals, psychology sessions, spiritual guidance, kitchen use, reception — tap a card for the detail list.  
+   **Messages (no sidebar tab):** icon next to notifications on Admin + staff. Two-way chat (Admin ↔ staff account). Open one contact for history; multi-select to broadcast. Messenger-style **Seen**. Per-chat send limit **50** each side — delete own SMS to send more.  
 2. Receptionist — top navbar: Register · Pending · Assign bed · Admitted
    (No stats home — only Admin sees dashboards. Login opens Register.)
    Admitted: View → Print / PDF on detail.
 3. Gatekeeper — top navbar: Staff Attendance · Visitors (no home/stats). Staff attendance and visitor entries show for the current day / last 24 hours; after 24 hours attendance photos clear (Gate + Admin Staff gallery) and open visitors auto-checkout.
-4. Consultant Psychiatrist — top navbar: Prescribe · Rounds · Vitals. Lead psych care: prescribe meds (to Dispenser + assigned Nurse), log rounds, review nurse vitals (condition badges). Discharge request comes next.  
-5. Medical Officer — same clinical tabs for now; focus later on daily medical rounds / general medical care (not psych lead).  
+4. Consultant Psychiatrist — top navbar: Vitals · Prescribe · Rounds · **Discharge**. Lead psych care + request discharge (Admin confirms).  
+5. Medical Officer — same clinical tabs for care (no discharge request); focus on daily medical rounds / general medical care.  
 6. Nurse — top navbar: Medicine slips · Given · Vitals. After Dispenser fulfills, assigned nurse gets a digital slip notification; open slip → Mark as given. Dispenser also prints the paper slip. Vitals tab records nursing notes and notifies clinical doctors.  
 7. Finance — top navbar (no sidebar): Fees & payments · Petty expenses · Facility bills  
    Fees & payments has inner tabs (Create Invoice / Awaiting plan / Payment pending / Cleared).  
@@ -80,7 +82,7 @@ Management tab: add/update/delete staff and manage patients.
 2. **Admin** opens request (Management / bell) → **Approve** or **Reject** only (no bed assign).
 3. After approve → **Receptionist** Assign bed → patient becomes **Admitted**.
 4. **Finance** is notified only after full admit (bed assigned) → Create Invoice (patient preselected).
-5. **Doctor** requests discharge → Admin confirms → Discharged.
+5. **Consultant Psychiatrist:** if fees unpaid → **Notify Finance** only; if fees cleared → request discharge → Admin confirms → Discharged.
 6. Management patient stages: Pending · Approved · Rejected · Admitted · Discharge requests · Discharged.
 
 **Done now:**
@@ -90,7 +92,7 @@ Management tab: add/update/delete staff and manage patients.
 - Admin Approve / Reject on patient detail
 - Reception bed assign after approve → finance notified on full admit
 - Management patient stages include Approved / Rejected
-- Doctor **Request discharge** → Admin confirms
+- Consultant Psychiatrist **Request discharge** → Admin confirms
 - Fees & payments inner tabs: Create Invoice → Awaiting plan → Payment pending → Cleared
 - Invoice status badges: Due · Awaiting approval · Paid
 - Payment proof → Admin Accept/Reject
@@ -105,5 +107,5 @@ Receptionist registers (request)
 → Receptionist assigns bed → Admitted
 → Finance notified (create invoice)
 → Doctor / Nurse care
-→ Discharge request → Admin confirm
+→ Consultant Psychiatrist discharge request → Admin confirm
 ```

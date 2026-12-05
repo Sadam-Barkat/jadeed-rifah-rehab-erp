@@ -371,6 +371,15 @@ select:focus {
     overflow-x: auto;
   }
 
+  .ui-modal-body .form-grid:not(.vitals-form) {
+    grid-template-columns: 1fr;
+  }
+
+  .ui-icon-btn {
+    width: 44px;
+    height: 44px;
+  }
+
   .ui-modal-footer {
     gap: var(--space-2);
   }

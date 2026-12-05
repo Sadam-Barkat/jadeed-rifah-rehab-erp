@@ -5,6 +5,7 @@ import { AuthProvider } from './context/AuthContext'
 import AppLayout from './components/layout/AppLayout'
 import HomeRedirect from './components/HomeRedirect'
 import Skeleton from './components/ui/Skeleton'
+import MessagesPage from './pages/messages/MessagesPage'
 
 const LoginPage = lazy(() => import('./pages/LoginPage'))
 const OwnerDashboard = lazy(() => import('./pages/OwnerDashboard'))
@@ -27,17 +28,22 @@ const PharmacyPage = lazy(() => import('./pages/pharmacy/PharmacyPage'))
 const PharmacyFulfillPage = lazy(() => import('./pages/pharmacy/PharmacyFulfillPage'))
 const MedicineReceiptPage = lazy(() => import('./pages/pharmacy/MedicineReceiptPage'))
 const BillingPage = lazy(() => import('./pages/billing/BillingPage'))
+const FeeClearancePage = lazy(() => import('./pages/billing/FeeClearancePage'))
 const PaymentApprovalPage = lazy(() => import('./pages/billing/PaymentApprovalPage'))
 const FeePlanApprovalPage = lazy(() => import('./pages/billing/FeePlanApprovalPage'))
 const VisitorsPage = lazy(() => import('./pages/visitors/VisitorsPage'))
 const InventoryPage = lazy(() => import('./pages/inventory/InventoryPage'))
 const InventoryReceiptPage = lazy(() => import('./pages/inventory/InventoryReceiptPage'))
+const StockRequestApprovalPage = lazy(() => import('./pages/stock/StockRequestApprovalPage'))
+const CanteenPage = lazy(() => import('./pages/canteen/CanteenPage'))
 const AccountsPage = lazy(() => import('./pages/accounts/AccountsPage'))
 const UsersPage = lazy(() => import('./pages/users/UsersPage'))
 const StaffDetailPage = lazy(() => import('./pages/users/StaffDetailPage'))
 const ManagementPage = lazy(() => import('./pages/management/ManagementPage'))
 const AdminSectionPage = lazy(() => import('./pages/admin/AdminSectionPage'))
+const StaffActivityPage = lazy(() => import('./pages/admin/StaffActivityPage'))
 const ReportsPage = lazy(() => import('./pages/reports/ReportsPage'))
+const MonthlyReportPage = lazy(() => import('./pages/reports/MonthlyReportPage'))
 const SettingsPage = lazy(() => import('./pages/settings/SettingsPage'))
 const LogsPage = lazy(() => import('./pages/logs/LogsPage'))
 
@@ -77,7 +83,10 @@ export default function App() {
               <Route path="admin/finance" element={<AdminSectionPage section="finance" fallbackTitle="Billing & finance overview" />} />
               <Route path="admin/visitors" element={<AdminSectionPage section="visitors" fallbackTitle="Visitors overview" />} />
               <Route path="admin/staff" element={<AdminSectionPage section="staff" fallbackTitle="Staff overview" />} />
+              <Route path="admin/staff-activity" element={<StaffActivityPage />} />
+              <Route path="messages" element={<MessagesPage />} />
               <Route path="reports" element={<ReportsPage />} />
+              <Route path="monthly-report" element={<MonthlyReportPage />} />
               <Route path="settings" element={<SettingsPage />} />
               <Route path="logs" element={<LogsPage />} />
               <Route path="reception" element={<ReceptionDeskPage />} />
@@ -98,11 +107,14 @@ export default function App() {
               <Route path="pharmacy/fulfill/:id" element={<PharmacyFulfillPage />} />
               <Route path="medicine-receipts/:id" element={<MedicineReceiptPage />} />
               <Route path="billing" element={<BillingPage />} />
+              <Route path="fee-clearance/:admissionId" element={<FeeClearancePage />} />
               <Route path="payments/:id" element={<PaymentApprovalPage />} />
               <Route path="fee-plans/:id" element={<FeePlanApprovalPage />} />
               <Route path="visitors" element={<VisitorsPage />} />
               <Route path="inventory" element={<InventoryPage />} />
               <Route path="inventory-receipts/:id" element={<InventoryReceiptPage />} />
+              <Route path="stock-requests/:id" element={<StockRequestApprovalPage />} />
+              <Route path="canteen" element={<CanteenPage />} />
               <Route path="kitchen" element={<Navigate to="/app/inventory?tab=use" replace />} />
               <Route path="accounts" element={<AccountsPage />} />
               <Route path="users" element={<UsersPage />} />

@@ -36,6 +36,10 @@ class PsychologySessionController extends Controller
             $query->where('admission_id', $admissionId);
         }
 
+        if ($patientId = $request->integer('patient_id')) {
+            $query->where('patient_id', $patientId);
+        }
+
         if ($createdBy = $request->integer('created_by')) {
             $query->where('created_by', $createdBy);
         }
@@ -94,6 +98,35 @@ class PsychologySessionController extends Controller
             ->values()
             ->all();
 
+        $filterPatients = [];
+        if (! $upcoming) {
+            $filterPatients = PsychologySession::query()
+                ->where('status', '!=', 'cancelled')
+                ->whereNotNull('patient_id')
+                ->with(['patient:id,patient_code,first_name,last_name'])
+                ->select('patient_id')
+                ->distinct()
+                ->orderBy('patient_id')
+                ->get()
+                ->map(function (PsychologySession $row) {
+                    $patient = $row->patient;
+                    if (! $patient) {
+                        return null;
+                    }
+                    $name = trim(($patient->first_name ?? '').' '.($patient->last_name ?? ''));
+
+                    return [
+                        'id' => (int) $patient->id,
+                        'label' => trim($name.' · '.($patient->patient_code ?? '')) ?: ($patient->patient_code ?: 'Patient #'.$patient->id),
+                    ];
+                })
+                ->filter()
+                ->unique('id')
+                ->sortBy('label', SORT_NATURAL | SORT_FLAG_CASE)
+                ->values()
+                ->all();
+        }
+
         return response()->json([
             'data' => collect($paginator->items())->map(fn (PsychologySession $s) => $this->payload($s)),
             'meta' => [
@@ -102,6 +135,7 @@ class PsychologySessionController extends Controller
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
                 'available_years' => $availableYears,
+                'filter_patients' => $filterPatients,
                 'scope' => $upcoming ? 'upcoming' : 'completed',
             ],
         ]);

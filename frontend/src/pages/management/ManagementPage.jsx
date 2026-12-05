@@ -20,7 +20,11 @@ export default function ManagementPage() {
       setSearchParams(nextParams, { replace: true })
       return
     }
-    setSearchParams({}, { replace: true })
+    const nextParams = {}
+    if (searchParams.get('staff_status') === 'inactive') {
+      nextParams.staff_status = 'inactive'
+    }
+    setSearchParams(nextParams, { replace: true })
   }
 
   return (

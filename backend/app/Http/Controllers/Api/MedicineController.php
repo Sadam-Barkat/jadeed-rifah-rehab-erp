@@ -114,7 +114,7 @@ class MedicineController extends Controller
             ])
             ->where('type', 'in')
             ->whereNotNull('expiry_date')
-            ->whereDate('expiry_date', '<', $today)
+            ->whereDate('expiry_date', '<=', $today)
             ->latest('expiry_date');
 
         if ($search = trim((string) $request->get('search', ''))) {
@@ -141,7 +141,7 @@ class MedicineController extends Controller
         $years = MedicineMovement::query()
             ->where('type', 'in')
             ->whereNotNull('expiry_date')
-            ->whereDate('expiry_date', '<', $today)
+            ->whereDate('expiry_date', '<=', $today)
             ->selectRaw('DISTINCT YEAR(expiry_date) as y')
             ->orderByDesc('y')
             ->pluck('y')
@@ -419,7 +419,7 @@ class MedicineController extends Controller
             $medicine->usable_expiry_date = $medicine->movements()
                 ->where('type', 'in')
                 ->whereNotNull('expiry_date')
-                ->whereDate('expiry_date', '>=', $today)
+                ->whereDate('expiry_date', '>', $today)
                 ->min('expiry_date');
             $medicine->nearest_expiry_date = $medicine->movements()
                 ->where('type', 'in')

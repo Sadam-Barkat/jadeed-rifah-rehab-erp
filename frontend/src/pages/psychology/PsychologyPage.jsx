@@ -131,6 +131,8 @@ export default function PsychologyPage() {
 
   const [search, setSearch] = useState('')
   const [debouncedSearch, setDebouncedSearch] = useState('')
+  const [patientId, setPatientId] = useState('')
+  const [filterPatients, setFilterPatients] = useState([])
   const [year, setYear] = useState(ym.year)
   const [month, setMonth] = useState(ym.month)
   const [date, setDate] = useState('')
@@ -205,6 +207,7 @@ export default function PsychologyPage() {
         if (month) params.set('month', month)
       }
       if (debouncedSearch) params.set('search', debouncedSearch)
+      if (patientId) params.set('patient_id', patientId)
 
       const first = await api(`/psychology-sessions?${params}`)
       const pageCount = Number(first.meta?.last_page || 1)
@@ -218,6 +221,9 @@ export default function PsychologyPage() {
       setCompletedRows([...(first.data || []), ...rest.flatMap((p) => p.data || [])])
       if (Array.isArray(first.meta?.available_years) && first.meta.available_years.length) {
         setAvailableYears(first.meta.available_years)
+      }
+      if (Array.isArray(first.meta?.filter_patients)) {
+        setFilterPatients(first.meta.filter_patients)
       }
     } catch (err) {
       toast.error(err.message || 'Failed to load history')
@@ -241,7 +247,7 @@ export default function PsychologyPage() {
   useEffect(() => {
     if (!canUse || loading) return
     loadCompleted()
-  }, [canUse, loading, debouncedSearch, year, month, date])
+  }, [canUse, loading, debouncedSearch, patientId, year, month, date])
 
   function setField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -498,7 +504,26 @@ export default function PsychologyPage() {
               <h3>Completed</h3>
             </div>
             <div className="list-toolbar no-print cook-log-toolbar">
-              <input className="ui-input cook-log-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search patient, topics, psychologist" aria-label="Search completed sessions" />
+              <input className="ui-input cook-log-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search topics, psychologist" aria-label="Search completed sessions" />
+              <select
+                className="ui-select"
+                value={patientId}
+                onChange={(e) => {
+                  const next = e.target.value
+                  setPatientId(next)
+                  if (next) {
+                    setYear('')
+                    setMonth('')
+                    setDate('')
+                  }
+                }}
+                aria-label="Patient"
+              >
+                <option value="">Patient</option>
+                {filterPatients.map((p) => (
+                  <option key={p.id} value={String(p.id)}>{p.label}</option>
+                ))}
+              </select>
               <select className="ui-select" value={year} onChange={(e) => { setYear(e.target.value); setDate('') }} aria-label="Year">
                 <option value="">Year</option>
                 {yearOptions.map((y) => <option key={y} value={String(y)}>{y}</option>)}

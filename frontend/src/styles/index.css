@@ -156,3 +156,18 @@ html[data-theme='dark'] .app-shell {
     padding: var(--space-4);
   }
 }
+
+@media (max-width: 640px) {
+  html,
+  body {
+    overflow-x: hidden;
+    max-width: 100%;
+  }
+
+  .app-content,
+  .role-shell .role-content {
+    padding: var(--space-3);
+    max-width: 100%;
+    min-width: 0;
+  }
+}

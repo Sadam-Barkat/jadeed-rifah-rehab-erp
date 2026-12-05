@@ -2,7 +2,7 @@ import { Fragment, useDeferredValue, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Printer } from 'lucide-react'
 import { formatPkr } from '../../lib/format'
-import { printReportTable } from '../../lib/printReport'
+import { printPageSheet, printReportTable } from '../../lib/printReport'
 import { SkeletonCards } from '../ui/Skeleton'
 import Modal from '../ui/Modal'
 import BarChart from './BarChart'
@@ -392,7 +392,17 @@ export default function DashboardView({
             <button
               type="button"
               className="ui-btn ui-btn-secondary ui-btn-md"
-              onClick={() => window.print()}
+              onClick={() => {
+                const sheet = document.querySelector('.print-dash-sheet')
+                if (!sheet) return
+                const clone = sheet.cloneNode(true)
+                clone.querySelectorAll('.no-print, .chart-grid, .role-home-links, .print-dash-head').forEach((el) => el.remove())
+                printPageSheet({
+                  title,
+                  rangeLabel,
+                  bodyHtml: clone.innerHTML,
+                })
+              }}
               disabled={loading || !data}
             >
               Print

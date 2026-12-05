@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
 import { formatPkr } from '../../lib/format'
+import { printFeeInvoice } from '../../lib/printReport'
 import { isWithinUploadLimit, uploadTooLargeMessage } from '../../lib/uploadLimits'
 import Button from '../../components/ui/Button'
 import Modal from '../../components/ui/Modal'
@@ -535,7 +536,7 @@ export default function FeesPaymentsPanel() {
               <p className="panel-copy">No pending installment requests.</p>
             </section>
           ) : (
-            <div className="entity-card-grid">
+            <div className="scroll-panel entity-card-grid">
               {awaitingPage.rows.map((p) => (
                 <article key={p.id} className="entity-card">
                   <div className="entity-card-top">
@@ -581,7 +582,7 @@ export default function FeesPaymentsPanel() {
               <p className="panel-copy">No patients waiting for payment.</p>
             </section>
           ) : (
-            <div className="entity-card-grid">
+            <div className="scroll-panel entity-card-grid">
               {pendingPage.rows.map((g) => (
                 <button
                   key={g.key}
@@ -637,7 +638,7 @@ export default function FeesPaymentsPanel() {
               <p className="panel-copy">No fully cleared patients yet.</p>
             </section>
           ) : (
-            <div className="entity-card-grid">
+            <div className="scroll-panel entity-card-grid">
               {clearedPage.rows.map((g) => (
                 <button
                   key={g.key}
@@ -692,8 +693,29 @@ export default function FeesPaymentsPanel() {
         {detailGroup ? (
           <div className="fees-installment-list">
             <p className="panel-copy">
-              {detailGroup.patient?.patient_code} · {detailGroup.progressLabel || `${detailGroup.invoiceCount} invoices`}
+              {detailGroup.patient?.patient_code} ·{' '}
+              {detailGroup.progressLabel || `${detailGroup.invoiceCount} invoices`}
             </p>
+            {feesTab === 'pending' || feesTab === 'cleared' ? (
+              <div className="form-actions" style={{ marginBottom: 'var(--space-3)' }}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => {
+                    const ok = printFeeInvoice({
+                      facilityName: 'Jadeed Rifah Rehab & Care Center',
+                      patient: detailGroup.patient,
+                      packageName: detailGroup.package_name,
+                      invoices: detailGroup.invoices,
+                    })
+                    if (!ok) toast.error('Allow popups to print the invoice')
+                  }}
+                >
+                  Print invoice
+                </Button>
+              </div>
+            ) : null}
             {detailGroup.invoices.map((inv) => {
               const status = collectionOf(inv)
               const label =
@@ -713,6 +735,24 @@ export default function FeesPaymentsPanel() {
                   </div>
                   <div className="fees-installment-actions">
                     <span className={`fee-status fee-status-${status}`}>{label}</span>
+                    {feesTab === 'pending' || feesTab === 'cleared' ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          const ok = printFeeInvoice({
+                            facilityName: 'Jadeed Rifah Rehab & Care Center',
+                            patient: detailGroup.patient,
+                            packageName: detailGroup.package_name,
+                            invoices: [inv],
+                          })
+                          if (!ok) toast.error('Allow popups to print the invoice')
+                        }}
+                      >
+                        Print
+                      </Button>
+                    ) : null}
                     {feesTab === 'pending' && status === 'due' ? (
                       <Button type="button" size="sm" onClick={() => openPay(inv)}>
                         Pay

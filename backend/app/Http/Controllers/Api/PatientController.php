@@ -7,6 +7,7 @@ use App\Models\Admission;
 use App\Models\Bed;
 use App\Models\Patient;
 use App\Services\AppNotifier;
+use App\Support\AdmissionFeeClearance;
 use App\Support\Audit;
 use App\Support\PkPhone;
 use App\Support\SecureUpload;
@@ -237,7 +238,7 @@ class PatientController extends Controller
 
     public function show(Patient $patient): JsonResponse
     {
-        $patient->load('guardians');
+        $patient->load(['guardians', 'admissions' => fn ($q) => $q->with('bed.room')->latest('admitted_at')]);
 
         return response()->json([
             'data' => $this->detailPayload($patient),
@@ -535,6 +536,12 @@ class PatientController extends Controller
 
     private function detailPayload(Patient $patient): array
     {
+        $admission = $patient->relationLoaded('admissions')
+            ? $patient->admissions->first()
+            : $patient->admissions()->with('bed.room')->latest('admitted_at')->first();
+
+        $fee = $admission ? AdmissionFeeClearance::forAdmission($admission) : null;
+
         return [
             ...$this->listPayload($patient),
             'first_name' => $patient->first_name,
@@ -561,6 +568,18 @@ class PatientController extends Controller
                 'is_primary' => $g->is_primary,
                 'is_emergency' => $g->is_emergency,
             ]),
+            'admission' => $admission ? [
+                'id' => $admission->id,
+                'admission_code' => $admission->admission_code,
+                'status' => $admission->status,
+                'admitted_at' => $admission->admitted_at?->toDateTimeString(),
+                'admitted_at_label' => $admission->admitted_at?->format('d M Y'),
+                'program_days' => $admission->program_days,
+                'package_name' => $admission->package_name,
+                'bed_code' => $admission->bed?->bed_code,
+                'room_name' => $admission->bed?->room?->name,
+            ] : null,
+            'fee' => $fee,
         ];
     }
 }

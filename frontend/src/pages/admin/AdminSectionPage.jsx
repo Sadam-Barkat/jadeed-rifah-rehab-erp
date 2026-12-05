@@ -7,13 +7,14 @@ import { defaultRange } from '../../components/dashboard/DateRangeFilter'
 import '../pages.css'
 
 const STAFF_SECTIONS = new Set(['pharmacy', 'inventory', 'inventory-petty', 'inventory-bills'])
-const PRINT_SECTIONS = new Set(['pharmacy', 'inventory', 'inventory-petty', 'inventory-bills', 'visitors'])
-const FINANCE_TABS = new Set(['overview', 'petty', 'bills'])
+const PRINT_SECTIONS = new Set(['pharmacy', 'inventory', 'inventory-petty', 'inventory-bills', 'canteen', 'visitors'])
+const FINANCE_TABS = new Set(['overview', 'petty', 'bills', 'canteen'])
 
 function sectionForTab(section, financeTab) {
   if (section !== 'finance') return section
   if (financeTab === 'petty') return 'inventory-petty'
   if (financeTab === 'bills') return 'inventory-bills'
+  if (financeTab === 'canteen') return 'canteen'
   return 'finance'
 }
 
@@ -113,7 +114,9 @@ export default function AdminSectionPage({ section, fallbackTitle }) {
       ? 'Petty expenses'
       : financeTab === 'bills'
         ? 'Facility bills'
-        : fallbackTitle
+        : financeTab === 'canteen'
+          ? 'Canteen'
+          : fallbackTitle
 
   return (
     <>
@@ -145,6 +148,15 @@ export default function AdminSectionPage({ section, fallbackTitle }) {
             onClick={() => setFinanceTab('bills')}
           >
             Facility bills
+          </button>
+          <button
+            type="button"
+            role="tab"
+            className={`page-tab ${financeTab === 'canteen' ? 'is-active' : ''}`}
+            aria-selected={financeTab === 'canteen'}
+            onClick={() => setFinanceTab('canteen')}
+          >
+            Canteen
           </button>
         </div>
       ) : null}

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Copy, MessageCircle } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
@@ -38,6 +38,11 @@ const emptyForm = {
 
 const PER_PAGE = 12
 
+const STATUS_TABS = [
+  { id: 'active', label: 'Active' },
+  { id: 'inactive', label: 'Inactive' },
+]
+
 /** Pakistan-friendly WhatsApp number → international digits without +. */
 function whatsappNumber(phone) {
   let digits = digitsOnly(phone)
@@ -70,13 +75,34 @@ function credentialsMessage(creds) {
   ].join('\n')
 }
 
+function staffListBackTo(embedded, statusTab) {
+  if (embedded) {
+    return statusTab === 'inactive'
+      ? '/app/management?staff_status=inactive'
+      : '/app/management'
+  }
+  return statusTab === 'inactive' ? '/app/users?staff_status=inactive' : '/app/users'
+}
+
 export default function UsersPage({ embedded = false }) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const statusFromUrl = searchParams.get('staff_status') === 'inactive' ? 'inactive' : 'active'
+
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [statusBusy, setStatusBusy] = useState(false)
   const [roles, setRoles] = useState([])
   const [users, setUsers] = useState([])
-  const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0 })
+  const [meta, setMeta] = useState({
+    current_page: 1,
+    last_page: 1,
+    total: 0,
+    active_count: 0,
+    inactive_count: 0,
+    all_count: 0,
+  })
   const [page, setPage] = useState(1)
+  const [statusTab, setStatusTab] = useState(statusFromUrl)
   const [roleFilter, setRoleFilter] = useState('')
   const [search, setSearch] = useState('')
   const [debounced, setDebounced] = useState('')
@@ -85,6 +111,22 @@ export default function UsersPage({ embedded = false }) {
   const [form, setForm] = useState(emptyForm)
   const [photoFile, setPhotoFile] = useState(null)
   const [credentials, setCredentials] = useState(null)
+  const [endTarget, setEndTarget] = useState(null)
+  const [endReason, setEndReason] = useState('')
+  const [reactivateTarget, setReactivateTarget] = useState(null)
+
+  useEffect(() => {
+    setStatusTab(statusFromUrl)
+  }, [statusFromUrl])
+
+  function changeStatusTab(next) {
+    setStatusTab(next)
+    const params = new URLSearchParams(searchParams)
+    if (next === 'inactive') params.set('staff_status', 'inactive')
+    else params.delete('staff_status')
+    if (embedded) params.delete('tab')
+    setSearchParams(params, { replace: true })
+  }
 
   function setField(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -126,7 +168,7 @@ export default function UsersPage({ embedded = false }) {
 
   useEffect(() => {
     setPage(1)
-  }, [debounced, roleFilter])
+  }, [debounced, roleFilter, statusTab])
 
   async function load(nextPage = page) {
     setLoading(true)
@@ -137,6 +179,8 @@ export default function UsersPage({ embedded = false }) {
       })
       if (debounced) params.set('search', debounced)
       if (roleFilter) params.set('role', roleFilter)
+      if (statusTab === 'active') params.set('is_active', '1')
+      if (statusTab === 'inactive') params.set('is_active', '0')
 
       const [roleRes, userRes] = await Promise.all([
         api('/roles'),
@@ -144,7 +188,16 @@ export default function UsersPage({ embedded = false }) {
       ])
       setRoles(roleRes.data || [])
       setUsers(userRes.data || [])
-      setMeta(userRes.meta || { current_page: 1, last_page: 1, total: 0 })
+      setMeta(
+        userRes.meta || {
+          current_page: 1,
+          last_page: 1,
+          total: 0,
+          active_count: 0,
+          inactive_count: 0,
+          all_count: 0,
+        },
+      )
     } catch (err) {
       toast.error(err.message || 'Failed to load staff')
     } finally {
@@ -154,7 +207,7 @@ export default function UsersPage({ embedded = false }) {
 
   useEffect(() => {
     load(page)
-  }, [page, debounced, roleFilter])
+  }, [page, debounced, roleFilter, statusTab])
 
   const roleName = useMemo(() => {
     const map = {}
@@ -188,6 +241,45 @@ export default function UsersPage({ embedded = false }) {
       role_id: user.role?.id ? String(user.role.id) : '',
       is_active: Boolean(user.is_active),
     })
+  }
+
+  function tabCount(id) {
+    if (id === 'inactive') return meta.inactive_count ?? 0
+    return meta.active_count ?? 0
+  }
+
+  async function confirmEndEmployment() {
+    if (!endTarget) return
+    setStatusBusy(true)
+    try {
+      await api(`/users/${endTarget.id}/deactivate`, {
+        method: 'POST',
+        body: { reason: endReason.trim() || null },
+      })
+      toast.success('Staff deactivated')
+      setEndTarget(null)
+      setEndReason('')
+      await load(page)
+    } catch (err) {
+      toast.error(err.message || 'Could not end employment')
+    } finally {
+      setStatusBusy(false)
+    }
+  }
+
+  async function confirmReactivate() {
+    if (!reactivateTarget) return
+    setStatusBusy(true)
+    try {
+      await api(`/users/${reactivateTarget.id}/reactivate`, { method: 'POST' })
+      toast.success('Staff reactivated')
+      setReactivateTarget(null)
+      await load(page)
+    } catch (err) {
+      toast.error(err.message || 'Could not reactivate')
+    } finally {
+      setStatusBusy(false)
+    }
   }
 
   async function handleCreate() {
@@ -239,9 +331,7 @@ export default function UsersPage({ embedded = false }) {
     }
     setSaving(true)
     try {
-      const body = buildStaffFormData({
-        is_active: form.is_active ? '1' : '0',
-      })
+      const body = buildStaffFormData()
       const normalized = normalizePkPhone(form.phone)
       if (normalized) body.set('phone', normalized)
       await api(`/users/${editUser.id}`, { method: 'POST', body })
@@ -448,20 +538,6 @@ export default function UsersPage({ embedded = false }) {
           }}
         />
       </div>
-      {editUser ? (
-        <div className="ui-field">
-          <label htmlFor="staff_status">Status</label>
-          <select
-            id="staff_status"
-            className="ui-select"
-            value={form.is_active ? '1' : '0'}
-            onChange={(e) => setField('is_active', e.target.value === '1')}
-          >
-            <option value="1">Active</option>
-            <option value="0">Inactive</option>
-          </select>
-        </div>
-      ) : null}
     </div>
   )
 
@@ -480,17 +556,32 @@ export default function UsersPage({ embedded = false }) {
       )}
 
       <div className="mgmt-toolbar">
+        <div className="filter-tabs" role="tablist" aria-label="Staff status">
+          {STATUS_TABS.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={statusTab === tab.id}
+              className={`filter-tab ${statusTab === tab.id ? 'is-active' : ''}`}
+              onClick={() => changeStatusTab(tab.id)}
+            >
+              {tab.label}
+              <span className="filter-tab-count">{tabCount(tab.id)}</span>
+            </button>
+          ))}
+        </div>
         <div className="mgmt-toolbar-actions">
           <div className="mgmt-role-filter">
             <ScrollSelect
               id="staff_role_filter"
               value={roleFilter}
               options={[
-                { value: '', label: 'All staff' },
+                { value: '', label: 'All roles' },
                 ...roles.map((r) => ({ value: r.slug, label: r.name })),
               ]}
               onChange={(value) => setRoleFilter(value)}
-              placeholder="All staff"
+              placeholder="All roles"
               searchable
               preferDown
             />
@@ -512,9 +603,11 @@ export default function UsersPage({ embedded = false }) {
       {loading ? (
         <SkeletonCards count={4} />
       ) : users.length === 0 ? (
-        <p className="panel-copy">No staff found.</p>
+        <p className="panel-copy">
+          {statusTab === 'inactive' ? 'No inactive staff.' : 'No staff found.'}
+        </p>
       ) : (
-        <div className="entity-card-grid">
+        <div className="scroll-panel entity-card-grid">
           {users.map((u) => (
             <article key={u.id} className={`entity-card ${u.is_active ? '' : 'is-inactive'}`}>
               <div className="entity-card-top">
@@ -535,26 +628,55 @@ export default function UsersPage({ embedded = false }) {
                   <dd>{u.role?.name || roleName[u.role?.id] || '—'}</dd>
                 </div>
                 <div>
-                  <dt>Email</dt>
-                  <dd>{u.email || '—'}</dd>
+                  <dt>Experience</dt>
+                  <dd>{u.experience_label || '—'}</dd>
                 </div>
                 <div>
                   <dt>Phone</dt>
                   <dd>{u.phone || '—'}</dd>
                 </div>
+                {!u.is_active && u.deactivated_at_label ? (
+                  <div>
+                    <dt>Deactivated</dt>
+                    <dd>{u.deactivated_at_label}</dd>
+                  </div>
+                ) : null}
+                {!u.is_active && u.deactivate_reason ? (
+                  <div>
+                    <dt>Reason</dt>
+                    <dd>{u.deactivate_reason}</dd>
+                  </div>
+                ) : null}
               </dl>
               <div className="entity-card-actions">
                 <Link
                   className="ui-btn ui-btn-secondary ui-btn-sm"
                   to={`/app/users/${u.id}`}
-                  state={embedded ? { backTo: '/app/management?tab=staff' } : { backTo: '/app/users' }}
+                  state={{ backTo: staffListBackTo(embedded, statusTab) }}
                 >
-                  View
+                  Certificate
                 </Link>
                 <Button type="button" size="sm" variant="secondary" onClick={() => openEdit(u)}>
                   Edit
                 </Button>
-                {!u.attendance_only ? (
+                {u.is_active ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => {
+                      setEndReason('')
+                      setEndTarget(u)
+                    }}
+                  >
+                    Deactivate
+                  </Button>
+                ) : (
+                  <Button type="button" size="sm" onClick={() => setReactivateTarget(u)}>
+                    Reactivate
+                  </Button>
+                )}
+                {u.is_active && !u.attendance_only ? (
                   <Button type="button" size="sm" variant="ghost" onClick={() => regeneratePassword(u)}>
                     Regenerate
                   </Button>
@@ -595,6 +717,52 @@ export default function UsersPage({ embedded = false }) {
         onConfirm={handleUpdate}
       >
         {staffFormFields}
+      </Modal>
+
+      <Modal
+        open={Boolean(endTarget)}
+        title="Deactivate staff"
+        confirm
+        danger
+        size="sm"
+        cancelLabel="Cancel"
+        confirmLabel={statusBusy ? 'Saving…' : 'Deactivate'}
+        onClose={() => !statusBusy && setEndTarget(null)}
+        onConfirm={confirmEndEmployment}
+      >
+        {endTarget ? (
+          <div className="form-grid">
+            <p className="panel-copy">
+              Deactivate {endTarget.name}? Record and certificate stay available.
+            </p>
+            <div className="ui-field">
+              <label htmlFor="end_reason">Reason</label>
+              <input
+                id="end_reason"
+                className="ui-input"
+                value={endReason}
+                onChange={(e) => setEndReason(e.target.value)}
+                placeholder="Optional"
+                maxLength={255}
+              />
+            </div>
+          </div>
+        ) : null}
+      </Modal>
+
+      <Modal
+        open={Boolean(reactivateTarget)}
+        title="Reactivate staff"
+        confirm
+        size="sm"
+        cancelLabel="Cancel"
+        confirmLabel={statusBusy ? 'Reactivating…' : 'Reactivate'}
+        onClose={() => !statusBusy && setReactivateTarget(null)}
+        onConfirm={confirmReactivate}
+      >
+        {reactivateTarget ? (
+          <p className="panel-copy">Reactivate {reactivateTarget.name}?</p>
+        ) : null}
       </Modal>
 
       <Modal

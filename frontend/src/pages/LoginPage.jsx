@@ -44,7 +44,7 @@ export default function LoginPage() {
         <div className="login-brand">
           <img
             className="brand-logo large"
-            src="/brand/jadeed-logo.png?v=6"
+            src="/brand/jadeed-logo.png?v=7"
             alt="Jadeed Rifah Rehab & Care Center"
           />
           <div>

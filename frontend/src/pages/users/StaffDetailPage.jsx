@@ -7,22 +7,6 @@ import Modal from '../../components/ui/Modal'
 import Skeleton from '../../components/ui/Skeleton'
 import '../pages.css'
 
-function formatExperience(joinedAt) {
-  if (!joinedAt) return '—'
-  const start = new Date(joinedAt)
-  if (Number.isNaN(start.getTime())) return '—'
-  const now = new Date()
-  let months = (now.getFullYear() - start.getFullYear()) * 12 + (now.getMonth() - start.getMonth())
-  if (now.getDate() < start.getDate()) months -= 1
-  if (months < 0) months = 0
-  const years = Math.floor(months / 12)
-  const rem = months % 12
-  if (years === 0 && rem === 0) return 'Less than 1 month'
-  if (years === 0) return `${rem} month${rem === 1 ? '' : 's'}`
-  if (rem === 0) return `${years} year${years === 1 ? '' : 's'}`
-  return `${years} year${years === 1 ? '' : 's'} ${rem} month${rem === 1 ? '' : 's'}`
-}
-
 function printMissingFields(staff) {
   const checks = [
     ['Full name', staff?.name],
@@ -72,7 +56,14 @@ export default function StaffDetailPage() {
     }
   }, [id])
 
-  const experience = useMemo(() => formatExperience(staff?.joined_at), [staff?.joined_at])
+  const experience = useMemo(
+    () => staff?.experience_label || '—',
+    [staff?.experience_label],
+  )
+
+  const serviceEndLabel = staff?.is_active
+    ? 'to date'
+    : `to ${staff?.service_end_label || staff?.deactivated_at_label || '—'}`
 
   function requestPrint() {
     const gaps = printMissingFields(staff)
@@ -112,6 +103,18 @@ export default function StaffDetailPage() {
         <div>
           <p className="eyebrow">{staff.staff_code || 'Staff'}</p>
           <h2>{staff.name}</h2>
+          <p className="panel-copy">
+            {staff.is_active ? 'Active' : 'Inactive'}
+            {staff.experience_label && staff.experience_label !== '—'
+              ? ` · Experience ${staff.experience_label}`
+              : ''}
+            {!staff.is_active && staff.deactivated_at_label
+              ? ` · Deactivated ${staff.deactivated_at_label}`
+              : ''}
+            {!staff.is_active && staff.deactivate_reason
+              ? ` · Reason: ${staff.deactivate_reason}`
+              : ''}
+          </p>
         </div>
         <div className="page-actions">
           <Button type="button" variant="secondary" onClick={requestPrint}>
@@ -126,7 +129,7 @@ export default function StaffDetailPage() {
       <div className="staff-cert" id="staff-print">
         <div className="staff-cert-inner">
           <header className="staff-cert-head">
-            <img className="staff-cert-logo" src="/brand/jadeed-logo.png?v=6" alt="" />
+            <img className="staff-cert-logo" src="/brand/jadeed-logo.png?v=7" alt="" />
             <p className="staff-cert-org">Jadeed Rifah Rehab &amp; Care Center</p>
           </header>
 
@@ -149,8 +152,8 @@ export default function StaffDetailPage() {
                 Center as <strong>{staff.role?.name || '—'}</strong>.
               </p>
               <p>
-                Period of service: <strong>{staff.joined_at_label || staff.joined_at || '—'}</strong> to
-                date
+                Period of service: <strong>{staff.joined_at_label || staff.joined_at || '—'}</strong>{' '}
+                {serviceEndLabel}
                 {experience && experience !== '—' ? (
                   <>
                     {' '}

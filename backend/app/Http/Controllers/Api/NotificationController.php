@@ -284,19 +284,43 @@ class NotificationController extends Controller
             return '/app/payments/'.$paymentId;
         }
 
+        $admissionId = (int) ($meta['admission_id'] ?? 0);
         $patientId = (int) ($meta['patient_id'] ?? 0);
         $link = trim((string) $link);
+
+        // Fee clearance for discharge (Finance)
+        if (str_contains($link, '/fee-clearance/')) {
+            return $link;
+        }
+        if ($admissionId > 0 && str_contains($link, 'fee-clearance')) {
+            return '/app/fee-clearance/'.$admissionId;
+        }
+
+        // Legacy discharge board links → Management patient request (or patient detail)
+        if (str_contains($link, '/discharge') && ! str_contains($link, 'fee-clearance')) {
+            if ($patientId > 0) {
+                return '/app/patients/'.$patientId;
+            }
+
+            return '/app/management?tab=patients&status=discharge_requested';
+        }
 
         if ($patientId > 0) {
             if (str_contains($link, 'billing') || str_contains($link, 'fees=create')) {
                 return '/app/billing?tab=fees&fees=create&patient_id='.$patientId;
             }
 
-            // Admit request → patient detail (Admit button).
+            // Management discharge-requests list with patient → open that patient
+            if (str_contains($link, 'status=discharge_requested')) {
+                return '/app/patients/'.$patientId;
+            }
+
+            // Admit / registration request → patient detail.
+            // Use path segments so "/app/discharge" is NOT matched as "admission".
             if (
                 $link === ''
                 || str_contains($link, 'management')
-                || str_contains($link, 'admission')
+                || preg_match('#/(admission)(/|\?|$)#', $link)
                 || str_contains($link, '/patients/')
             ) {
                 return '/app/patients/'.$patientId;

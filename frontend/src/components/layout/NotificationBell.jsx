@@ -59,7 +59,7 @@ export default function NotificationBell() {
 
   useEffect(() => {
     loadCount()
-    const t = setInterval(loadCount, 30000)
+    const t = setInterval(loadCount, 8000)
     return () => clearInterval(t)
   }, [])
 
@@ -112,17 +112,50 @@ export default function NotificationBell() {
     if (feePlanId > 0) return `/app/fee-plans/${feePlanId}`
     const paymentId = Number(item?.meta?.payment_id || 0)
     if (paymentId > 0) return `/app/payments/${paymentId}`
+    const stockRequestId = Number(item?.meta?.stock_request_id || 0)
+    if (stockRequestId > 0) return `/app/stock-requests/${stockRequestId}`
     const patientId = Number(item?.meta?.patient_id || 0)
+    const admissionId = Number(item?.meta?.admission_id || 0)
     const link = String(item?.link || '').trim()
+    const type = String(item?.type || '')
+
+    if (
+      type === 'discharge.fee_clearance' ||
+      link.includes('/fee-clearance/')
+    ) {
+      if (admissionId > 0) return `/app/fee-clearance/${admissionId}`
+      if (link.includes('/fee-clearance/')) return link
+    }
+
+    // Discharge request (Admin) → patient detail under Management “Discharge requests”
+    if (type === 'discharge.requested') {
+      if (patientId > 0) return `/app/patients/${patientId}`
+      return '/app/management?tab=patients&status=discharge_requested'
+    }
+    // Legacy /app/discharge links (not fee-clearance)
+    if (/\/discharge(\?|$)/.test(link) && !link.includes('fee-clearance')) {
+      if (patientId > 0) return `/app/patients/${patientId}`
+      return '/app/management?tab=patients&status=discharge_requested'
+    }
+
+    if (link.includes('/reception')) return link
+    if (link.includes('/fee-plans/')) return link
+    if (link.includes('/payments/')) return link
+    if (link.includes('/medicine-slips/')) return link
+    if (link.includes('/medicine-receipts/')) return link
+    if (link.includes('/inventory-receipts/')) return link
+    if (link.includes('/pharmacy')) return link
+    if (link.includes('/doctors')) return link
+
     if (patientId > 0) {
-      if (link.includes('/reception')) return link
       if (link.includes('billing') || link.includes('fees=create')) {
         return `/app/billing?tab=fees&fees=create&patient_id=${patientId}`
       }
+      // Admit/registration only — path segment /admission, not substring of "discharge"
       if (
         !link ||
         link.includes('management') ||
-        link.includes('admission') ||
+        /\/admission(\/|\?|$)/.test(link) ||
         link.includes('/patients/')
       ) {
         return `/app/patients/${patientId}`
@@ -136,12 +169,27 @@ export default function NotificationBell() {
     return link || null
   }
 
-  /** Row click: open linked page (replace so Back is one step to home, not notification chain). */
+  /** Row click: open the related page for this notification. */
   async function openItem(item) {
     const link = resolveLink(item)
-    if (!link) return
+    if (!link) {
+      toast.error('No page linked to this notification')
+      return
+    }
     setOpen(false)
-    navigate(link, { replace: true })
+    const isFeeClearance = String(link).includes('/fee-clearance/')
+    const isDischargeRequest =
+      item?.type === 'discharge.requested' ||
+      String(item?.meta?.management_status || '') === 'discharge_requested' ||
+      (String(link).includes('/patients/') && item?.type?.startsWith?.('discharge'))
+    navigate(link, {
+      replace: false,
+      state: isFeeClearance
+        ? { backTo: '/app/billing?tab=fees' }
+        : isDischargeRequest
+          ? { backTo: '/app/management?tab=patients&status=discharge_requested' }
+          : undefined,
+    })
     if (item.is_read) return
     try {
       const updated = await markRead(item.id)
@@ -188,11 +236,10 @@ export default function NotificationBell() {
                 <div
                   key={item.id}
                   className={`notif-item ${item.is_read ? 'is-read' : 'is-unread'}`}
-                  role={item.link ? 'button' : undefined}
-                  tabIndex={item.link ? 0 : undefined}
+                  role="button"
+                  tabIndex={0}
                   onClick={() => openItem(item)}
                   onKeyDown={(e) => {
-                    if (!item.link) return
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault()
                       openItem(item)

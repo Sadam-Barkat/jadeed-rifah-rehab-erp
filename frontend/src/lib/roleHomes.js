@@ -11,6 +11,7 @@ export const ROLE_HOME_PATH = {
   dispenser: '/app/pharmacy?tab=prescriptions',
   'inventory-manager': '/app/inventory?tab=use',
   cook: '/app/inventory?tab=use',
+  canteen: '/app/canteen?tab=sale',
   'clinical-psychologist': '/app/psychology',
   maulana: '/app/maulana',
 }

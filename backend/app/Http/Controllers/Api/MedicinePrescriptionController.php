@@ -425,6 +425,9 @@ class MedicinePrescriptionController extends Controller
                     if ($medicine->status !== 'active') {
                         throw new \RuntimeException("{$medicine->name} is inactive.");
                     }
+                    if ($medicine->isFullyExpired()) {
+                        throw new \RuntimeException("{$medicine->name} is expired. Use Expired tab / receive fresh stock.");
+                    }
                     if ($medicine->stock_qty < $qty) {
                         throw new \RuntimeException("Insufficient stock for {$medicine->name}. Available: {$medicine->stock_qty}");
                     }

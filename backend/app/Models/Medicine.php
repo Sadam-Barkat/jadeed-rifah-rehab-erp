@@ -107,7 +107,7 @@ class Medicine extends Model
         ], 'expiry_date');
     }
 
-    /** Earliest still-valid IN-batch expiry (today or later). */
+    /** Earliest still-valid IN-batch expiry (strictly after today). */
     public function scopeWithUsableExpiry($query)
     {
         $today = now()->toDateString();
@@ -116,27 +116,38 @@ class Medicine extends Model
             'movements as usable_expiry_date' => function ($q) use ($today) {
                 $q->where('type', 'in')
                     ->whereNotNull('expiry_date')
-                    ->whereDate('expiry_date', '>=', $today);
+                    ->whereDate('expiry_date', '>', $today);
             },
         ], 'expiry_date');
     }
 
-    /** Hide medicines whose dated stock is only expired (new valid stock still shows). */
+    /**
+     * Dispense/picker stock only.
+     * Batch rule: same medicine can have an expired batch AND a new batch.
+     * - Expired batch → Expired tab only
+     * - New batch → stays in usable stock until its own expiry date
+     * Medicine is hidden from dispense only when every dated batch is expired (no usable stock left).
+     */
     public function scopeUsableForDispense($query)
     {
         $today = now()->toDateString();
 
-        return $query->where(function ($q) use ($today) {
-            $q->whereDoesntHave('movements', function ($m) {
-                $m->where('type', 'in')->whereNotNull('expiry_date');
-            })->orWhereHas('movements', function ($m) use ($today) {
-                $m->where('type', 'in')
-                    ->where(function ($inner) use ($today) {
-                        $inner->whereNull('expiry_date')
-                            ->orWhereDate('expiry_date', '>=', $today);
-                    });
+        return $query
+            ->where('stock_qty', '>', 0)
+            ->where(function ($q) use ($today) {
+                // No expired dated batches, OR at least one still-usable / undated IN batch.
+                $q->whereDoesntHave('movements', function ($m) use ($today) {
+                    $m->where('type', 'in')
+                        ->whereNotNull('expiry_date')
+                        ->whereDate('expiry_date', '<=', $today);
+                })->orWhereHas('movements', function ($m) use ($today) {
+                    $m->where('type', 'in')
+                        ->where(function ($inner) use ($today) {
+                            $inner->whereNull('expiry_date')
+                                ->orWhereDate('expiry_date', '>', $today);
+                        });
+                });
             });
-        });
     }
 
     public function scopeWithExpiryFlags($query)
@@ -148,7 +159,7 @@ class Medicine extends Model
                 'movements as has_expired_batch' => function ($q) use ($today) {
                     $q->where('type', 'in')
                         ->whereNotNull('expiry_date')
-                        ->whereDate('expiry_date', '<', $today);
+                        ->whereDate('expiry_date', '<=', $today);
                 },
             ])
             ->withExists([
@@ -156,7 +167,7 @@ class Medicine extends Model
                     $q->where('type', 'in')
                         ->where(function ($inner) use ($today) {
                             $inner->whereNull('expiry_date')
-                                ->orWhereDate('expiry_date', '>=', $today);
+                                ->orWhereDate('expiry_date', '>', $today);
                         });
                 },
             ]);
@@ -164,12 +175,19 @@ class Medicine extends Model
 
     public function nearestExpiryDate(): ?string
     {
-        $raw = $this->usable_expiry_date ?? $this->nearest_expiry_date ?? null;
-        if (! $raw) {
-            return null;
+        // Never surface a past/today expiry as the active dispense date.
+        if (! empty($this->usable_expiry_date)) {
+            return \Illuminate\Support\Carbon::parse($this->usable_expiry_date)->toDateString();
         }
 
-        return \Illuminate\Support\Carbon::parse($raw)->toDateString();
+        if (! empty($this->nearest_expiry_date)) {
+            $date = \Illuminate\Support\Carbon::parse($this->nearest_expiry_date)->toDateString();
+            if ($date > now()->toDateString()) {
+                return $date;
+            }
+        }
+
+        return null;
     }
 
     public function isFullyExpired(): bool
@@ -183,7 +201,7 @@ class Medicine extends Model
         $hasExpired = $this->movements()
             ->where('type', 'in')
             ->whereNotNull('expiry_date')
-            ->whereDate('expiry_date', '<', $today)
+            ->whereDate('expiry_date', '<=', $today)
             ->exists();
         if (! $hasExpired) {
             return false;
@@ -193,7 +211,7 @@ class Medicine extends Model
             ->where('type', 'in')
             ->where(function ($q) use ($today) {
                 $q->whereNull('expiry_date')
-                    ->orWhereDate('expiry_date', '>=', $today);
+                    ->orWhereDate('expiry_date', '>', $today);
             })
             ->exists();
     }

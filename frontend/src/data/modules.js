@@ -9,6 +9,7 @@ export const ROLES = [
   'Dispenser',
   'Inventory Manager',
   'Cook',
+  'Canteen',
   'Clinical Psychologist / Manager',
   'Maulana / Islamic Scholar',
   'Security Guard',
@@ -31,7 +32,9 @@ export const ADMIN_NAV = [
   { id: 'admin-finance', name: 'Billing & Finance', path: '/app/admin/finance' },
   { id: 'admin-visitors', name: 'Visitors', path: '/app/admin/visitors' },
   { id: 'admin-staff', name: 'Staff', path: '/app/admin/staff' },
+  { id: 'admin-staff-activity', name: 'Staff activity', path: '/app/admin/staff-activity' },
   { id: 'users', name: 'Management', path: '/app/management' },
+  { id: 'monthly-report', name: 'Monthly report', path: '/app/monthly-report' },
   { id: 'settings', name: 'Settings', path: '/app/settings' },
   { id: 'logs', name: 'Logs', path: '/app/logs' },
 ]
@@ -55,6 +58,7 @@ export const MODULES = [
   { id: 'accounts', name: 'Accounts', path: '/app/accounts', group: 'Finance' },
   { id: 'reports', name: 'Reports', path: '/app/reports', group: 'Finance' },
   { id: 'inventory', name: 'Inventory', path: '/app/inventory', group: 'Operations' },
+  { id: 'canteen', name: 'Canteen', path: '/app/canteen', group: 'Operations' },
   { id: 'visitors', name: 'Gate Visitors', path: '/app/visitors', group: 'Operations' },
 ]
 

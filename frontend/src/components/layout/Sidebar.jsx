@@ -7,6 +7,7 @@ import {
   Calculator,
   ChevronsLeft,
   ChevronsRight,
+  ClipboardList,
   ClipboardPlus,
   DoorOpen,
   FileText,
@@ -39,7 +40,9 @@ const NAV_ICONS = {
   'admin-finance': Wallet,
   'admin-visitors': DoorOpen,
   'admin-staff': UsersRound,
+  'admin-staff-activity': ClipboardList,
   users: Briefcase,
+  'monthly-report': FileText,
   settings: Settings,
   logs: ScrollText,
   registration: UserPlus,
@@ -111,7 +114,7 @@ export default function Sidebar({ open, collapsed, onNavigate, onToggleCollapse 
       <div className="sidebar-brand">
         <img
           className="brand-logo"
-          src="/brand/jadeed-logo.png?v=6"
+          src="/brand/jadeed-logo.png?v=7"
           alt="Jadeed Rifah Rehab & Care Center"
         />
         <div className="sidebar-brand-text">
@@ -132,7 +135,11 @@ export default function Sidebar({ open, collapsed, onNavigate, onToggleCollapse 
       <nav className="sidebar-nav" aria-label="Main">
         {isAdmin ? (
           <div className="nav-group">
-            {ADMIN_NAV.filter((m) => allowed.has(m.id)).map((item) => {
+            {ADMIN_NAV.filter(
+              (m) =>
+                allowed.has(m.id) ||
+                (isAdmin && (m.id === 'admin-staff-activity' || m.id === 'monthly-report'))
+            ).map((item) => {
               const hasAlert = alertFor(item.id)
               return (
                 <NavLink

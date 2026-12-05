@@ -8,12 +8,12 @@ import { useAuth } from '../../context/AuthContext'
 import Button from '../../components/ui/Button'
 import Modal from '../../components/ui/Modal'
 import { SkeletonCards } from '../../components/ui/Skeleton'
+import StockRequestPanel from '../../components/stock/StockRequestPanel'
 import DateRangeFilter, { defaultRange } from '../../components/dashboard/DateRangeFilter'
 import { homePathForUser } from '../../lib/roleHomes'
 import '../pages.css'
 
 const PURPOSES = [
-  { value: 'kitchen_use', label: 'Kitchen use' },
   { value: 'cleaning', label: 'Cleaning' },
   { value: 'patient_care', label: 'Patient care' },
   { value: 'maintenance', label: 'Maintenance' },
@@ -24,8 +24,7 @@ const PURPOSES = [
   { value: 'other', label: 'Other' },
 ]
 
-const CATEGORIES = [
-  { value: 'kitchen', label: 'Kitchen' },
+const INVENTORY_CATEGORIES = [
   { value: 'beds', label: 'Beds' },
   { value: 'security', label: 'Security / cameras' },
   { value: 'furniture', label: 'Furniture' },
@@ -39,8 +38,11 @@ const CATEGORIES = [
   { value: 'other', label: 'Other' },
 ]
 
-const DEPARTMENTS = [
+const COOK_CATEGORIES = [
   { value: 'kitchen', label: 'Kitchen' },
+]
+
+const DEPARTMENTS = [
   { value: 'nursing', label: 'Nursing' },
   { value: 'pharmacy', label: 'Pharmacy' },
   { value: 'admin', label: 'Admin' },
@@ -50,19 +52,37 @@ const DEPARTMENTS = [
   { value: 'other', label: 'Other' },
 ]
 
-const emptyItem = {
+const emptyItemCook = {
   name: '',
   category: 'kitchen',
   category_custom: '',
   unit: '',
 }
 
-const emptyMove = {
+const emptyItemInventory = {
+  name: '',
+  category: 'general',
+  category_custom: '',
+  unit: '',
+}
+
+const emptyMoveCook = {
   inventory_item_id: '',
   type: 'out',
   quantity: '',
   purpose: 'kitchen_use',
   department: 'kitchen',
+  notes: '',
+  bed_id: '',
+  bed_action: 'maintenance',
+}
+
+const emptyMoveInventory = {
+  inventory_item_id: '',
+  type: 'out',
+  quantity: '',
+  purpose: 'cleaning',
+  department: 'admin',
   notes: '',
   bed_id: '',
   bed_action: 'maintenance',
@@ -241,12 +261,12 @@ function InventoryDropdown({ id, value, options, onChange, placeholder, disabled
 
 export default function InventoryPage() {
   const { user } = useAuth()
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const canUseInventory = (user?.modules || []).includes('inventory')
   const isCook = user?.role_slug === 'cook'
   const isInventoryManager = user?.role_slug === 'inventory-manager'
   const requestedTab = searchParams.get('tab') || 'use'
-  const allowedTabs = isCook ? ['use'] : ['use', 'receive', 'levels', 'discard']
+  const allowedTabs = isCook ? ['use', 'receive'] : ['use', 'receive', 'levels', 'discard']
   const activeTab = allowedTabs.includes(requestedTab) ? requestedTab : 'use'
   const canViewStockAlerts = ['admin', 'inventory-manager'].includes(user?.role_slug)
   const [loading, setLoading] = useState(true)
@@ -255,11 +275,11 @@ export default function InventoryPage() {
   const [savingStock, setSavingStock] = useState(false)
   const [savingDiscard, setSavingDiscard] = useState(false)
   const [items, setItems] = useState([])
-  const [categories, setCategories] = useState(CATEGORIES)
-  const [itemForm, setItemForm] = useState(emptyItem)
+  const [categories, setCategories] = useState(isCook ? COOK_CATEGORIES : INVENTORY_CATEGORIES)
+  const [itemForm, setItemForm] = useState(isCook ? emptyItemCook : emptyItemInventory)
   const [showNewItemModal, setShowNewItemModal] = useState(false)
   const [blockDiscardOpen, setBlockDiscardOpen] = useState(false)
-  const [moveForm, setMoveForm] = useState(emptyMove)
+  const [moveForm, setMoveForm] = useState(isCook ? emptyMoveCook : emptyMoveInventory)
   const [discardForm, setDiscardForm] = useState(emptyDiscard)
   const [itemSearch, setItemSearch] = useState('')
   const [stockBill, setStockBill] = useState(null)
@@ -318,9 +338,19 @@ export default function InventoryPage() {
         : ''
   )
   const useItems = useMemo(
-    () => (isCook ? items : items.filter((item) => item.category !== 'beds')),
+    () => (isCook
+      ? items.filter((item) => item.category === 'kitchen')
+      : items.filter((item) => item.category !== 'beds' && item.category !== 'kitchen')),
     [items, isCook]
   )
+  const receiveItems = useMemo(
+    () => (isCook
+      ? items.filter((item) => item.category === 'kitchen')
+      : items.filter((item) => item.category !== 'kitchen')),
+    [items, isCook]
+  )
+  const emptyItem = isCook ? emptyItemCook : emptyItemInventory
+  const emptyMove = isCook ? emptyMoveCook : emptyMoveInventory
 
   function setItem(key, value) {
     setItemForm((previous) => ({ ...previous, [key]: value }))
@@ -340,17 +370,21 @@ export default function InventoryPage() {
   }
 
   async function loadItems() {
-    const categoryQuery = isCook ? '&category=kitchen' : ''
-    const firstPage = await api(`/inventory-items?status=active&per_page=100&page=1${categoryQuery}`)
+    const firstPage = await api('/inventory-items?status=active&per_page=100&page=1')
     const pageCount = Number(firstPage.meta?.last_page || 1)
     const otherPages = await Promise.all(
       Array.from({ length: Math.max(0, pageCount - 1) }, (_, index) =>
-        api(`/inventory-items?status=active&per_page=100&page=${index + 2}${categoryQuery}`)
+        api(`/inventory-items?status=active&per_page=100&page=${index + 2}`)
       )
     )
-    setItems([...(firstPage.data || []), ...otherPages.flatMap((page) => page.data || [])])
+    const allItems = [...(firstPage.data || []), ...otherPages.flatMap((page) => page.data || [])]
+    setItems(isCook
+      ? allItems.filter((item) => item.category === 'kitchen')
+      : allItems.filter((item) => item.category !== 'kitchen'))
     if (Array.isArray(firstPage.meta?.categories) && firstPage.meta.categories.length) {
-      setCategories(firstPage.meta.categories)
+      setCategories(isCook
+        ? COOK_CATEGORIES
+        : firstPage.meta.categories.filter((row) => row.value !== 'kitchen'))
     }
   }
 
@@ -431,11 +465,17 @@ export default function InventoryPage() {
     event.preventDefault()
     setSavingItem(true)
     try {
-      const category = itemForm.category === '__new__'
-        ? itemForm.category_custom.trim()
-        : itemForm.category
+      const category = isCook
+        ? 'kitchen'
+        : (itemForm.category === '__new__'
+          ? itemForm.category_custom.trim()
+          : itemForm.category)
       if (!category) {
         toast.error('Category is required')
+        return
+      }
+      if (!isCook && category === 'kitchen') {
+        toast.error('Kitchen items are managed by cook only')
         return
       }
       if (!itemForm.unit.trim()) {
@@ -462,7 +502,7 @@ export default function InventoryPage() {
         received_at: localDateValue(),
         notes: '',
       }))
-      await Promise.all([loadItems(), loadBeds()])
+      await Promise.all([loadItems(), isCook ? Promise.resolve() : loadBeds()])
     } catch (error) {
       toast.error(error.message || 'Failed to add item')
     } finally {
@@ -602,7 +642,7 @@ export default function InventoryPage() {
         notes: '',
       })
       clearStockBill()
-      await Promise.all([loadItems(), loadBeds()])
+      await Promise.all([loadItems(), isCook ? Promise.resolve() : loadBeds()])
     } catch (error) {
       toast.error(error.message || 'Failed to receive stock')
     } finally {
@@ -617,16 +657,27 @@ export default function InventoryPage() {
           <p className="eyebrow">Operations</p>
           <h2>{isCook ? 'Kitchen stock' : 'Inventory & Stock'}</h2>
         </div>
-        {activeTab === 'receive' ? (
-          <div className="page-actions no-print">
-            <Button type="button" variant="secondary" onClick={() => setShowNewItemModal(true)}>
-              Add new item
-            </Button>
-          </div>
-        ) : activeTab === 'levels' && canViewStockAlerts ? (
+        {activeTab === 'levels' && canViewStockAlerts ? (
           <div className="page-actions">
             <Button type="button" variant="secondary" onClick={() => window.print()} disabled={loading}>
               Print
+            </Button>
+            <Button
+              type="button"
+              onClick={async () => {
+                try {
+                  await api('/stock-requests', {
+                    method: 'POST',
+                    body: { department: isCook ? 'kitchen' : 'inventory', seed: 'low_stock' },
+                  })
+                  toast.success('Low stock request draft ready')
+                  setSearchParams({ tab: 'receive', sub: 'create' }, { replace: true })
+                } catch (err) {
+                  toast.error(err.message || 'Failed to create request')
+                }
+              }}
+            >
+              Request low stock
             </Button>
           </div>
         ) : null}
@@ -637,81 +688,20 @@ export default function InventoryPage() {
       ) : (
         <>
           {activeTab === 'receive' ? (
-            <>
-              <form className="panel form-grid no-print" onSubmit={handleReceiveStock}>
-                <div className="panel-head full">
-                  <h3>Receive stock</h3>
-                </div>
-                <div className="ui-field">
-                  <label htmlFor="receive_item">Item</label>
-                  <InventoryDropdown
-                    id="receive_item"
-                    value={stockForm.inventory_item_id}
-                    placeholder="Select an existing item"
-                    options={items.map((item) => ({
-                      value: item.id,
-                      label: `${item.name} · ${item.stock_qty} ${item.unit}`,
-                    }))}
-                    onChange={(value) => {
-                      const item = items.find((row) => String(row.id) === value)
-                      setStockForm((previous) => ({
-                        ...previous,
-                        inventory_item_id: value,
-                        quantity: '',
-                        unit_cost: '',
-                        supplier: item?.supplier || '',
-                        notes: '',
-                      }))
-                      clearStockBill()
-                    }}
-                  />
-                </div>
-                <div className="ui-field">
-                  <label htmlFor="receive_qty">Quantity ({selectedStockItem?.unit || 'unit'})</label>
-                  <input id="receive_qty" className="ui-input" type="number" min="0.01" step={isCountUnit(selectedStockItem?.unit) ? '1' : '0.01'} required value={stockForm.quantity} onChange={(event) => setStockForm((previous) => ({ ...previous, quantity: event.target.value }))} />
-                </div>
-                <div className="ui-field">
-                  <label htmlFor="receive_cost">Purchase price per {selectedStockItem?.unit || 'unit'} (PKR)</label>
-                  <input id="receive_cost" className="ui-input" type="number" min="0" step="0.01" required value={stockForm.unit_cost} onChange={(event) => setStockForm((previous) => ({ ...previous, unit_cost: event.target.value }))} />
-                </div>
-                <div className="ui-field">
-                  <label htmlFor="receive_supplier">Supplier / received from</label>
-                  <input id="receive_supplier" className="ui-input" value={stockForm.supplier} onChange={(event) => setStockForm((previous) => ({ ...previous, supplier: event.target.value }))} />
-                </div>
-                <div className="ui-field">
-                  <label htmlFor="receive_date">Received date</label>
-                  <input id="receive_date" className="ui-input" type="date" required value={stockForm.received_at} onChange={(event) => setStockForm((previous) => ({ ...previous, received_at: event.target.value }))} />
-                </div>
-                <div className="ui-field">
-                  <label htmlFor="receive_bill">Bill / receipt</label>
-                  <input
-                    id="receive_bill"
-                    ref={stockBillInputRef}
-                    className="ui-input"
-                    type="file"
-                    required
-                    accept="image/jpeg,image/png,image/webp,application/pdf"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0] || null
-                      if (file && !isWithinUploadLimit(file)) {
-                        toast.error(uploadTooLargeMessage('Bill image'))
-                        event.target.value = ''
-                        setStockBill(null)
-                        return
-                      }
-                      setStockBill(file)
-                    }}
-                  />
-                </div>
-                <div className="ui-field full">
-                  <label htmlFor="receive_notes">Notes</label>
-                  <input id="receive_notes" className="ui-input" value={stockForm.notes} onChange={(event) => setStockForm((previous) => ({ ...previous, notes: event.target.value }))} />
-                </div>
-                <div className="form-actions full">
-                  <Button type="submit" disabled={savingStock || !items.length}>{savingStock ? 'Saving…' : 'Receive stock'}</Button>
-                </div>
-              </form>
-            </>
+            <StockRequestPanel
+              department={isCook ? 'kitchen' : 'inventory'}
+              catalogItems={receiveItems.map((item) => ({
+                id: item.id,
+                name: item.name,
+                label: `${item.name} · ${item.stock_qty} ${item.unit}`,
+                unit: item.unit,
+                category: item.category,
+                unit_cost: item.unit_cost,
+              }))}
+              categoryOptions={(categories || []).map((c) => (
+                typeof c === 'string' ? c : { value: c.value || c, label: c.label || c.value || c }
+              ))}
+            />
           ) : null}
 
           {activeTab === 'use' ? (
@@ -732,8 +722,8 @@ export default function InventoryPage() {
                     setMoveForm({
                       ...emptyMove,
                       inventory_item_id: value,
-                      purpose: 'kitchen_use',
-                      department: 'kitchen',
+                      purpose: isCook ? 'kitchen_use' : emptyMove.purpose,
+                      department: isCook ? 'kitchen' : emptyMove.department,
                     })
                     if (item && Number(item.stock_qty) <= 0) toast.error(`${item.name} is out of stock.`)
                   }}
@@ -1013,7 +1003,7 @@ export default function InventoryPage() {
       </Modal>
       <Modal
         open={showNewItemModal}
-        title="Add a new inventory item"
+        title={isCook ? 'Add a kitchen item' : 'Add a new inventory item'}
         onClose={() => setShowNewItemModal(false)}
         hideFooter
       >
@@ -1022,27 +1012,36 @@ export default function InventoryPage() {
             <label htmlFor="new_item_name">Name</label>
             <input id="new_item_name" className="ui-input" required value={itemForm.name} onChange={(event) => setItem('name', event.target.value)} />
           </div>
-          <div className="ui-field">
-            <label htmlFor="new_item_category">Category</label>
-            <select
-              id="new_item_category"
-              className="ui-select"
-              value={itemForm.category}
-              onChange={(event) => {
-                const category = event.target.value
-                setItemForm((previous) => ({ ...previous, category }))
-              }}
-            >
-              {categories.map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}
-              <option value="__new__">Add new…</option>
-            </select>
-          </div>
-          {itemForm.category === '__new__' ? (
+          {isCook ? (
             <div className="ui-field">
-              <label htmlFor="new_item_category_custom">New category</label>
-              <input id="new_item_category_custom" className="ui-input" required value={itemForm.category_custom} onChange={(event) => setItem('category_custom', event.target.value)} />
+              <label htmlFor="new_item_category">Category</label>
+              <input id="new_item_category" className="ui-input" value="Kitchen" disabled readOnly />
             </div>
-          ) : null}
+          ) : (
+            <>
+              <div className="ui-field">
+                <label htmlFor="new_item_category">Category</label>
+                <select
+                  id="new_item_category"
+                  className="ui-select"
+                  value={itemForm.category}
+                  onChange={(event) => {
+                    const category = event.target.value
+                    setItemForm((previous) => ({ ...previous, category }))
+                  }}
+                >
+                  {categories.map((category) => <option key={category.value} value={category.value}>{category.label}</option>)}
+                  <option value="__new__">Add new…</option>
+                </select>
+              </div>
+              {itemForm.category === '__new__' ? (
+                <div className="ui-field">
+                  <label htmlFor="new_item_category_custom">New category</label>
+                  <input id="new_item_category_custom" className="ui-input" required value={itemForm.category_custom} onChange={(event) => setItem('category_custom', event.target.value)} />
+                </div>
+              ) : null}
+            </>
+          )}
           <div className="ui-field">
             <label htmlFor="new_item_unit">Unit</label>
             <input

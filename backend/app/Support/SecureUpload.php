@@ -13,20 +13,120 @@ class SecureUpload
     /** Friendly size shown in validation errors. */
     public const MAX_MB = 40;
 
+    /** Longest edge after light photo compress (px). */
+    public const MAX_EDGE = 1600;
+
+    /** JPEG / WebP quality after compress. */
+    public const IMAGE_QUALITY = 80;
+
     public static function storeBillImage(UploadedFile $file, string $folder = 'bills'): string
     {
-        return self::storeImage($file, $folder, 'bill_');
+        // Bills/PDF receipts: store as-is (no resize)
+        return self::storeImage($file, $folder, 'bill_', false);
     }
 
-    public static function storeImage(UploadedFile $file, string $folder, string $prefix = 'img_'): string
-    {
+    public static function storeImage(
+        UploadedFile $file,
+        string $folder,
+        string $prefix = 'img_',
+        bool $optimize = true,
+    ): string {
         $ext = strtolower($file->getClientOriginalExtension() ?: 'jpg');
         if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'pdf'], true)) {
             $ext = 'jpg';
         }
         $name = $folder.'/'.now()->format('Y/m').'/'.uniqid($prefix, true).'.'.$ext;
+        $dir = dirname($name);
+        $base = basename($name);
 
-        return $file->storeAs(dirname($name), basename($name), 'public');
+        if (! $optimize || $ext === 'pdf' || ! function_exists('imagecreatetruecolor')) {
+            return $file->storeAs($dir, $base, 'public');
+        }
+
+        $optimized = self::optimizePhotoBinary($file->getRealPath(), $ext);
+        if ($optimized === null) {
+            return $file->storeAs($dir, $base, 'public');
+        }
+
+        Storage::disk('public')->put($name, $optimized);
+
+        return $name;
+    }
+
+    /**
+     * Resize long edge and recompress when GD is available.
+     */
+    private static function optimizePhotoBinary(string $path, string $ext): ?string
+    {
+        if (! is_file($path)) {
+            return null;
+        }
+
+        $info = @getimagesize($path);
+        if (! is_array($info) || empty($info[0]) || empty($info[1])) {
+            return null;
+        }
+
+        $width = (int) $info[0];
+        $height = (int) $info[1];
+        if ($width < 1 || $height < 1) {
+            return null;
+        }
+
+        $src = match ($ext) {
+            'jpg', 'jpeg' => @imagecreatefromjpeg($path),
+            'png' => @imagecreatefrompng($path),
+            'webp' => function_exists('imagecreatefromwebp') ? @imagecreatefromwebp($path) : false,
+            default => false,
+        };
+
+        if ($src === false) {
+            return null;
+        }
+
+        $scale = 1.0;
+        $maxEdge = max($width, $height);
+        if ($maxEdge > self::MAX_EDGE) {
+            $scale = self::MAX_EDGE / $maxEdge;
+        }
+
+        $newW = max(1, (int) round($width * $scale));
+        $newH = max(1, (int) round($height * $scale));
+
+        $dst = imagecreatetruecolor($newW, $newH);
+        if ($dst === false) {
+            imagedestroy($src);
+
+            return null;
+        }
+
+        if (in_array($ext, ['png', 'webp'], true)) {
+            imagealphablending($dst, false);
+            imagesavealpha($dst, true);
+            $transparent = imagecolorallocatealpha($dst, 0, 0, 0, 127);
+            imagefilledrectangle($dst, 0, 0, $newW, $newH, $transparent);
+        }
+
+        imagecopyresampled($dst, $src, 0, 0, 0, 0, $newW, $newH, $width, $height);
+        imagedestroy($src);
+
+        ob_start();
+        $ok = match ($ext) {
+            'jpg', 'jpeg' => imagejpeg($dst, null, self::IMAGE_QUALITY),
+            'png' => imagepng($dst, null, 6),
+            'webp' => function_exists('imagewebp')
+                ? imagewebp($dst, null, self::IMAGE_QUALITY)
+                : false,
+            default => false,
+        };
+        imagedestroy($dst);
+        $binary = ob_get_clean();
+
+        if (! $ok || ! is_string($binary) || $binary === '') {
+            return null;
+        }
+
+        return $binary;
     }
 
     public static function url(?string $path): ?string

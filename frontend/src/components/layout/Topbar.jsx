@@ -2,6 +2,7 @@ import { Menu, LogOut } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import Button from '../ui/Button'
 import NotificationBell from './NotificationBell'
+import MessagesIcon from './MessagesIcon'
 import './layout.css'
 
 export default function Topbar({ onMenuToggle, onLogoutClick }) {
@@ -26,14 +27,15 @@ export default function Topbar({ onMenuToggle, onLogoutClick }) {
       </div>
 
       <div className="topbar-right">
+        <MessagesIcon />
         <NotificationBell />
         <div className="user-chip">
           <strong>{user?.name}</strong>
           <span>{user?.role}</span>
         </div>
-        <Button variant="danger" size="sm" onClick={onLogoutClick}>
+        <Button variant="danger" size="sm" className="topbar-logout-btn" onClick={onLogoutClick}>
           <LogOut size={16} />
-          Logout
+          <span className="topbar-logout-label">Logout</span>
         </Button>
       </div>
     </header>

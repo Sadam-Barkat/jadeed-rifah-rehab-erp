@@ -83,9 +83,11 @@ class NursingNoteController extends Controller
             ->values()
             ->all();
 
-        // Doctor board: latest vitals per patient + condition counts.
+        // Doctor board: latest vitals per currently admitted patient + condition counts.
         if ($request->boolean('board')) {
             $latest = (clone $query)
+                ->whereHas('admission', fn ($q) => $q->where('status', 'active'))
+                ->whereHas('patient', fn ($q) => $q->where('status', 'admitted'))
                 ->limit(400)
                 ->get()
                 ->unique(fn (NursingNote $n) => (int) $n->patient_id)
@@ -266,12 +268,16 @@ class NursingNoteController extends Controller
     /** Live assess so tab filter and badge always match the vitals shown. */
     private function resolvedConditionLevel(NursingNote $note): string
     {
-        $level = $this->assessVitals($note)['level'];
-        if ($level === 'unrecorded') {
-            return $note->condition ?: 'normal';
-        }
-
-        return $level;
+        return VitalCondition::resolveLevel([
+            'temperature' => $note->temperature,
+            'pulse' => $note->pulse,
+            'respiratory_rate' => $note->respiratory_rate,
+            'spo2' => $note->spo2,
+            'bp_systolic' => $note->bp_systolic,
+            'bp_diastolic' => $note->bp_diastolic,
+            'blood_sugar_mg_dl' => $note->blood_sugar_mg_dl,
+            'pain_score' => $note->pain_score,
+        ], $note->condition);
     }
 
     private function payload(NursingNote $note): array
