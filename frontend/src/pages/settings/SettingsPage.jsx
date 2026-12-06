@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
+import { downloadFileFromApi } from '../../lib/csv'
 import { applyTheme, readTheme } from '../../lib/theme'
 import { useAuth } from '../../context/AuthContext'
 import Button from '../../components/ui/Button'
@@ -9,7 +10,9 @@ import '../pages.css'
 
 export default function SettingsPage() {
   const { user, refreshUser } = useAuth()
+  const isAdmin = user?.role_slug === 'admin' || user?.role_slug === 'owner'
   const [savingAccount, setSavingAccount] = useState(false)
+  const [backingUp, setBackingUp] = useState(false)
   const [theme, setTheme] = useState(() => readTheme(user))
   const [showCurrent, setShowCurrent] = useState(false)
   const [showNew, setShowNew] = useState(false)
@@ -65,6 +68,20 @@ export default function SettingsPage() {
     applyTheme(next, user)
   }
 
+  async function handleBackupDownload() {
+    if (backingUp) return
+    setBackingUp(true)
+    try {
+      const name = `jadeed-erp-backup-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')}.zip`
+      await downloadFileFromApi('/settings/backup/download', name)
+      toast.success('Backup downloaded')
+    } catch (err) {
+      toast.error(err.message || 'Backup failed')
+    } finally {
+      setBackingUp(false)
+    }
+  }
+
   return (
     <div className="page">
       <div className="page-header">
@@ -73,6 +90,18 @@ export default function SettingsPage() {
           <h2>Settings</h2>
         </div>
       </div>
+
+      {isAdmin ? (
+        <section className="panel">
+          <div className="panel-head">
+            <h3>Backup</h3>
+            <Button type="button" size="sm" disabled={backingUp} onClick={handleBackupDownload}>
+              {backingUp ? 'Preparing…' : 'Download backup'}
+            </Button>
+          </div>
+          <p className="panel-copy">Full database and uploaded files backup</p>
+        </section>
+      ) : null}
 
       <form className="panel form-grid" onSubmit={handleAccountSubmit}>
         <div className="panel-head full">

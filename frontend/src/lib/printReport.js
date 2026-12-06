@@ -128,10 +128,14 @@ export function printHtmlDocument(html) {
   const runPrint = () => {
     try {
       win.focus()
-      win.addEventListener('afterprint', finish)
+      const onAfter = () => {
+        win.removeEventListener('afterprint', onAfter)
+        finish()
+      }
+      win.addEventListener('afterprint', onAfter)
       win.print()
-      // Fallback if afterprint never fires (some browsers)
-      setTimeout(finish, 2000)
+      // Keep window open while user picks a real printer — do not close early
+      setTimeout(finish, 120000)
     } catch {
       finish()
     }

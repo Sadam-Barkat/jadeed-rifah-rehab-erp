@@ -13,11 +13,11 @@ class SecureUpload
     /** Friendly size shown in validation errors. */
     public const MAX_MB = 40;
 
-    /** Longest edge after light photo compress (px). */
-    public const MAX_EDGE = 1600;
+    /** Longest edge after light photo compress (px). Smaller = faster on shared hosting. */
+    public const MAX_EDGE = 1280;
 
     /** JPEG / WebP quality after compress. */
-    public const IMAGE_QUALITY = 80;
+    public const IMAGE_QUALITY = 78;
 
     public static function storeBillImage(UploadedFile $file, string $folder = 'bills'): string
     {
@@ -81,6 +81,16 @@ class SecureUpload
         };
 
         if ($src === false) {
+            return null;
+        }
+
+        // Phone cameras store orientation in EXIF; browsers preview correctly but pixels stay sideways.
+        $src = self::applyExifOrientation($src, $path, $ext);
+        $width = imagesx($src);
+        $height = imagesy($src);
+        if ($width < 1 || $height < 1) {
+            imagedestroy($src);
+
             return null;
         }
 
@@ -175,5 +185,62 @@ class SecureUpload
         }
 
         return $out;
+    }
+
+    /**
+     * Fix sideways phone photos (EXIF Orientation). Preview in browser auto-rotates; saved pixels do not.
+     *
+     * @param  \GdImage|resource  $src
+     * @return \GdImage|resource
+     */
+    private static function applyExifOrientation($src, string $path, string $ext)
+    {
+        if (! in_array($ext, ['jpg', 'jpeg'], true) || ! function_exists('exif_read_data')) {
+            return $src;
+        }
+
+        $exif = @exif_read_data($path);
+        $orientation = (int) ($exif['Orientation'] ?? 1);
+        if ($orientation <= 1) {
+            return $src;
+        }
+
+        $rotated = null;
+
+        switch ($orientation) {
+            case 2:
+                imageflip($src, IMG_FLIP_HORIZONTAL);
+                break;
+            case 3:
+                $rotated = imagerotate($src, 180, 0);
+                break;
+            case 4:
+                imageflip($src, IMG_FLIP_VERTICAL);
+                break;
+            case 5:
+                imageflip($src, IMG_FLIP_HORIZONTAL);
+                $rotated = imagerotate($src, -90, 0);
+                break;
+            case 6:
+                // 90° CW
+                $rotated = imagerotate($src, -90, 0);
+                break;
+            case 7:
+                imageflip($src, IMG_FLIP_HORIZONTAL);
+                $rotated = imagerotate($src, 90, 0);
+                break;
+            case 8:
+                // 90° CCW
+                $rotated = imagerotate($src, 90, 0);
+                break;
+        }
+
+        if ($rotated !== null && $rotated !== false) {
+            imagedestroy($src);
+
+            return $rotated;
+        }
+
+        return $src;
     }
 }

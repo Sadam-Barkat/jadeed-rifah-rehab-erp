@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\AdmissionController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuditLogController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\BackupController;
 use App\Http\Controllers\Api\BedController;
 use App\Http\Controllers\Api\CanteenItemController;
 use App\Http\Controllers\Api\CanteenSaleController;
@@ -349,6 +350,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('module:settings,users')->group(function () {
         Route::get('/settings/facility', [SettingController::class, 'showFacility']);
         Route::put('/settings/facility', [SettingController::class, 'updateFacility']);
+    });
+
+    Route::middleware(['module:settings,users', 'admin'])->group(function () {
+        Route::get('/settings/backup/download', [BackupController::class, 'download']);
     });
 
     Route::middleware(['module:logs,settings,users', 'admin'])->group(function () {

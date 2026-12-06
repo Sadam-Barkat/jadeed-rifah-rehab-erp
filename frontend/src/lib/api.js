@@ -1,4 +1,16 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api'
+function resolveApiUrl() {
+  const fromEnv = String(import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '')
+  if (fromEnv) return fromEnv
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname
+    if (host && host !== 'localhost' && host !== '127.0.0.1') {
+      return `${window.location.origin}/api`
+    }
+  }
+  return 'http://127.0.0.1:8000/api'
+}
+
+const API_URL = resolveApiUrl()
 const TOKEN_KEY = 'jadeed_erp_token'
 const USER_KEY = 'jadeed_erp_user'
 const ACTIVITY_KEY = 'jadeed_erp_last_active'
@@ -93,15 +105,19 @@ export function isSessionExpired() {
   return Date.now() - last > limitMs
 }
 
-export async function api(path, { method = 'GET', body, auth = true } = {}) {
-  if (auth && isSessionExpired()) {
-    clearToken()
-    const error = new Error('Session expired. Please sign in again.')
-    error.status = 401
-    error.code = 'SESSION_EXPIRED'
-    throw error
-  }
+function isTransientApiFailure(status, message, code) {
+  if (status === 0 || status === 502 || status === 503) return true
+  if (code === 'DB_BUSY') return true
+  const msg = String(message || '').toLowerCase()
+  return (
+    msg.includes('database is busy') ||
+    msg.includes('server error') ||
+    msg.includes('failed to fetch') ||
+    msg.includes('try again')
+  )
+}
 
+async function requestOnce(path, { method, body, auth }) {
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
   const headers = {
     Accept: 'application/json',
@@ -116,17 +132,34 @@ export async function api(path, { method = 'GET', body, auth = true } = {}) {
     if (token) headers.Authorization = `Bearer ${token}`
   }
 
-  const response = await fetch(`${API_URL}${path}`, {
-    method,
-    headers,
-    body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
-  })
-
-  let data = null
+  let response
   try {
-    data = await response.json()
+    response = await fetch(`${API_URL}${path}`, {
+      method,
+      headers,
+      body: body ? (isFormData ? body : JSON.stringify(body)) : undefined,
+    })
   } catch {
-    data = null
+    const error = new Error('Failed to fetch. Check connection or refresh and try again.')
+    error.status = 0
+    throw error
+  }
+
+  const contentType = response.headers.get('content-type') || ''
+  let data = null
+  if (contentType.includes('application/json')) {
+    try {
+      data = await response.json()
+    } catch {
+      data = null
+    }
+  } else {
+    const text = await response.text().catch(() => '')
+    if (/bot verification|recaptcha|lsrecap/i.test(text)) {
+      const error = new Error('Server bot check blocked the API. Refresh the page, then try again.')
+      error.status = response.status
+      throw error
+    }
   }
 
   if (!response.ok) {
@@ -139,11 +172,36 @@ export async function api(path, { method = 'GET', body, auth = true } = {}) {
       'Request failed'
     const error = new Error(message)
     error.status = response.status
+    error.code = data?.code
     error.data = data
     throw error
   }
 
-  if (auth) touchActivity()
-
   return data
+}
+
+export async function api(path, { method = 'GET', body, auth = true } = {}) {
+  if (auth && isSessionExpired()) {
+    clearToken()
+    const error = new Error('Session expired. Please sign in again.')
+    error.status = 401
+    error.code = 'SESSION_EXPIRED'
+    throw error
+  }
+
+  let lastErr = null
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    try {
+      const data = await requestOnce(path, { method, body, auth })
+      if (auth) touchActivity()
+      return data
+    } catch (err) {
+      lastErr = err
+      const transient = isTransientApiFailure(err?.status, err?.message, err?.code)
+      if (!transient || attempt === 3) break
+      await new Promise((r) => setTimeout(r, 350 * attempt))
+    }
+  }
+
+  throw lastErr
 }

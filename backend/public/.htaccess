@@ -5,6 +5,9 @@
 
     RewriteEngine On
 
+    # cPanel LiteSpeed bot CAPTCHA breaks JSON fetch → "Failed to fetch"
+    RewriteRule .* - [E=verifycaptcha:off]
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

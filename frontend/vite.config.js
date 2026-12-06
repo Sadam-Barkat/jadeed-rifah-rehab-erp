@@ -8,6 +8,9 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg'],
+      workbox: {
+        navigateFallbackDenylist: [/^\/api/],
+      },
       manifest: {
         name: 'Jadeed Rifah Rehab ERP',
         short_name: 'Jadeed ERP',
@@ -18,10 +21,22 @@ export default defineConfig({
         start_url: '/',
         icons: [
           {
-            src: 'brand/jadeed-logo.png',
-            sizes: '168x168',
+            src: 'brand/icon-192.png',
+            sizes: '192x192',
             type: 'image/png',
-            purpose: 'any maskable',
+            purpose: 'any',
+          },
+          {
+            src: 'brand/icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: 'brand/icon-512.png',
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'maskable',
           },
         ],
       },
