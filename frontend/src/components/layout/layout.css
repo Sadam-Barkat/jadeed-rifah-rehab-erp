@@ -254,9 +254,10 @@
 .role-nav-logo {
   width: 42px;
   height: 42px;
-  border-radius: 8px;
-  background: #fff;
-  padding: 3px;
+  border-radius: 50%;
+  background: transparent;
+  padding: 0;
+  object-fit: cover;
 }
 
 .role-nav-brand-text {

@@ -10,8 +10,8 @@ export const ROLES = [
   'Inventory Manager',
   'Cook',
   'Canteen',
-  'Clinical Psychologist / Manager',
-  'Maulana / Islamic Scholar',
+  'Clinical Psychologist',
+  'Maulana',
   'Security Guard',
   'Cleaner',
 ]
@@ -23,20 +23,26 @@ export function isAttendanceOnlyRole(slug) {
   return ATTENDANCE_ONLY_ROLE_SLUGS.includes(String(slug || ''))
 }
 
-/** Admin sidebar only — overview tabs + management (not operational CRUD). */
+/**
+ * Admin sidebar only — overview tabs + management (not operational CRUD).
+ * Order = daily workflow: patients → money → stock → gate → people → system.
+ */
 export const ADMIN_NAV = [
   { id: 'owner-dashboard', name: 'Overview', path: '/app/owner-dashboard' },
   { id: 'admin-patients', name: 'Patients & Beds', path: '/app/admin/patients-beds' },
-  { id: 'admin-pharmacy', name: 'Dispenser', path: '/app/admin/pharmacy' },
-  { id: 'admin-inventory', name: 'Inventory', path: '/app/admin/inventory' },
+  { id: 'admin-patient-costs', name: 'Patient costs', path: '/app/admin/patient-costs' },
+  { id: 'admin-opd-slip', name: 'OPD slips', path: '/app/admin/opd-slip' },
   { id: 'admin-finance', name: 'Billing & Finance', path: '/app/admin/finance' },
   { id: 'admin-fee-plans', name: 'Fee plans', path: '/app/admin/fee-plans' },
   { id: 'admin-salary', name: 'Salary slips', path: '/app/admin/salary-slips' },
+  { id: 'admin-pharmacy', name: 'Dispenser', path: '/app/admin/pharmacy' },
+  { id: 'admin-inventory', name: 'Inventory', path: '/app/admin/inventory' },
   { id: 'admin-visitors', name: 'Visitors', path: '/app/admin/visitors' },
+  { id: 'admin-gate-pass', name: 'Gate passes', path: '/app/admin/gate-pass' },
   { id: 'admin-staff', name: 'Staff', path: '/app/admin/staff' },
   { id: 'admin-staff-activity', name: 'Staff activity', path: '/app/admin/staff-activity' },
-  { id: 'users', name: 'Management', path: '/app/management' },
   { id: 'monthly-report', name: 'Monthly report', path: '/app/monthly-report' },
+  { id: 'users', name: 'Management', path: '/app/management' },
   { id: 'settings', name: 'Settings', path: '/app/settings' },
   { id: 'logs', name: 'Logs', path: '/app/logs' },
 ]

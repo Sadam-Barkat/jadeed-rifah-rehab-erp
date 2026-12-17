@@ -7,10 +7,12 @@ import Modal from '../../components/ui/Modal'
 import Pagination from '../../components/ui/Pagination'
 import { SkeletonCards } from '../../components/ui/Skeleton'
 import RegistrationPage from '../patients/RegistrationPage'
+import OpdSlipPanel from './OpdSlipPanel'
 import '../pages.css'
 
 const TABS = [
   { id: 'register', label: 'Register' },
+  { id: 'opd-slip', label: 'OPD slip' },
   { id: 'pending', label: 'Pending' },
   { id: 'assign', label: 'Assign bed' },
   { id: 'admitted', label: 'Admitted' },
@@ -66,7 +68,7 @@ export default function ReceptionDeskPage() {
   }, [tab])
 
   async function loadList() {
-    if (tab === 'register') return
+    if (tab === 'register' || tab === 'opd-slip') return
     setLoading(true)
     try {
       const status =
@@ -148,7 +150,15 @@ export default function ReceptionDeskPage() {
   }
 
   const tabLabel =
-    tab === 'pending' ? 'Pending' : tab === 'assign' ? 'Assign bed' : tab === 'admitted' ? 'Admitted' : 'Register'
+    tab === 'opd-slip'
+      ? 'OPD slip'
+      : tab === 'pending'
+        ? 'Pending'
+        : tab === 'assign'
+          ? 'Assign bed'
+          : tab === 'admitted'
+            ? 'Admitted'
+            : 'Register'
 
   function statusBadge(status) {
     if (status === 'registered') return 'pending'
@@ -157,7 +167,7 @@ export default function ReceptionDeskPage() {
 
   return (
     <div className="page finance-page">
-      {tab === 'register' ? null : (
+      {tab === 'register' || tab === 'opd-slip' ? null : (
         <div className="page-header no-print">
           <div>
             <p className="eyebrow">Reception</p>
@@ -168,6 +178,8 @@ export default function ReceptionDeskPage() {
 
       {tab === 'register' ? (
         <RegistrationPage embedded backTo="/app/reception?tab=pending" />
+      ) : tab === 'opd-slip' ? (
+        <OpdSlipPanel mode="reception" />
       ) : (
         <>
           <div className="list-toolbar no-print">
@@ -194,7 +206,7 @@ export default function ReceptionDeskPage() {
             </section>
           ) : (
             <>
-              <div className="scroll-panel entity-card-grid">
+              <div className="entity-card-scroll"><div className="entity-card-grid">
                 {pageData.rows.map((p) => (
                   <article key={p.id} className="entity-card">
                     <div className="entity-card-top">
@@ -230,7 +242,7 @@ export default function ReceptionDeskPage() {
                     </div>
                   </article>
                 ))}
-              </div>
+              </div></div>
               <Pagination
                 page={pageData.page}
                 lastPage={pageData.lastPage}

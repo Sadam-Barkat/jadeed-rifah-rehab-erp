@@ -275,7 +275,7 @@ export default function FeePlansAdminPage() {
               <p className="panel-copy">No extension requests.</p>
             </section>
           ) : (
-            <div className="scroll-panel entity-card-grid">
+            <div className="entity-card-scroll"><div className="entity-card-grid">
               {extPage.rows.map((row) => (
                 <article key={row.id} className="entity-card">
                   <div className="entity-card-top">
@@ -323,7 +323,7 @@ export default function FeePlansAdminPage() {
                   ) : null}
                 </article>
               ))}
-            </div>
+            </div></div>
           )}
           <Pagination page={extPage.page} lastPage={extPage.lastPage} onChange={setPage} />
         </>

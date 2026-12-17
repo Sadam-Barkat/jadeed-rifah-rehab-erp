@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Models\OpdSlip;
 use App\Models\SalarySlip;
 use App\Models\StaffAttendance;
 use App\Models\User;
@@ -18,8 +19,7 @@ class SalarySlipController extends Controller
     public function index(Request $request): JsonResponse
     {
         $perPage = min(max((int) $request->integer('per_page', 50), 1), 100);
-        $year = (int) ($request->integer('year') ?: now()->year);
-        $month = (int) ($request->integer('month') ?: now()->month);
+        [$yearFilter, $monthFilter, $yearMeta, $monthMeta] = $this->resolvePeriodFilters($request);
 
         $query = SalarySlip::query()
             ->with([
@@ -28,10 +28,17 @@ class SalarySlipController extends Controller
                 'creator:id,name',
                 'payer:id,name',
             ])
-            ->where('year', $year)
-            ->where('month', $month)
             ->orderByRaw("CASE status WHEN 'pending' THEN 0 WHEN 'paid' THEN 1 ELSE 2 END")
+            ->orderByDesc('year')
+            ->orderByDesc('month')
             ->orderBy('id');
+
+        if ($yearFilter !== null) {
+            $query->where('year', $yearFilter);
+        }
+        if ($monthFilter !== null) {
+            $query->where('month', $monthFilter);
+        }
 
         if ($status = trim((string) $request->get('status', ''))) {
             $query->where('status', $status);
@@ -51,8 +58,9 @@ class SalarySlipController extends Controller
         }
 
         $paginator = $query->paginate($perPage);
-        $missingStaff = $this->missingActiveStaff($year, $month);
-        $staffList = $this->activeStaffWithSlipFlag($year, $month);
+        $canGenerate = $yearFilter !== null && $monthFilter !== null;
+        $missingStaff = $canGenerate ? $this->missingActiveStaff($yearFilter, $monthFilter) : collect();
+        $staffList = $this->activeStaffWithSlipFlag($yearFilter, $monthFilter);
         $currentYear = (int) now()->year;
         $yearsFromDb = SalarySlip::query()
             ->select('year')
@@ -68,6 +76,14 @@ class SalarySlipController extends Controller
             ->values()
             ->all();
 
+        $countBase = SalarySlip::query()->whereIn('status', ['pending', 'paid']);
+        if ($yearFilter !== null) {
+            $countBase->where('year', $yearFilter);
+        }
+        if ($monthFilter !== null) {
+            $countBase->where('month', $monthFilter);
+        }
+
         return response()->json([
             'data' => collect($paginator->items())->map(fn (SalarySlip $s) => $this->payload($s)),
             'meta' => [
@@ -75,14 +91,14 @@ class SalarySlipController extends Controller
                 'last_page' => $paginator->lastPage(),
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
-                'year' => $year,
-                'month' => $month,
+                'year' => $yearMeta,
+                'month' => $monthMeta,
                 'available_years' => $availableYears,
                 'counts' => [
-                    'pending' => SalarySlip::query()->where('year', $year)->where('month', $month)->where('status', 'pending')->count(),
-                    'paid' => SalarySlip::query()->where('year', $year)->where('month', $month)->where('status', 'paid')->count(),
+                    'pending' => (clone $countBase)->where('status', 'pending')->count(),
+                    'paid' => (clone $countBase)->where('status', 'paid')->count(),
                 ],
-                'can_generate_all' => $missingStaff->isNotEmpty(),
+                'can_generate_all' => $canGenerate && $missingStaff->isNotEmpty(),
                 'missing_staff' => $missingStaff->map(fn (User $u) => [
                     'id' => $u->id,
                     'label' => trim(($u->name ?: 'Staff').($u->staff_code ? ' · '.$u->staff_code : '')),
@@ -95,12 +111,12 @@ class SalarySlipController extends Controller
         ]);
     }
 
-    public function show(SalarySlip $salarySlip): JsonResponse
+    public function show(Request $request, SalarySlip $salarySlip): JsonResponse
     {
         $salarySlip->load(['staff.role', 'creator', 'payer']);
 
         return response()->json([
-            'data' => $this->payload($salarySlip, true),
+            'data' => $this->payload($salarySlip, $request->boolean('attendance')),
         ]);
     }
 
@@ -152,14 +168,17 @@ class SalarySlipController extends Controller
                 }
 
                 $basic = round((float) $user->monthly_salary, 2);
+                $opdEarnings = $this->opdEarningsFor($user->id, $year, $month);
+                $net = round(max(0, $basic + $opdEarnings), 2);
 
                 // Unique (user_id, year, month) — revive void row instead of insert
                 if ($existing && $existing->status === 'void') {
                     $existing->update([
                         'basic_salary' => $basic,
                         'allowances' => 0,
+                        'opd_earnings' => $opdEarnings,
                         'deductions' => 0,
-                        'net_salary' => $basic,
+                        'net_salary' => $net,
                         'working_days' => 30,
                         'status' => 'pending',
                         'payment_method' => null,
@@ -179,8 +198,9 @@ class SalarySlipController extends Controller
                     'month' => $month,
                     'basic_salary' => $basic,
                     'allowances' => 0,
+                    'opd_earnings' => $opdEarnings,
                     'deductions' => 0,
-                    'net_salary' => $basic,
+                    'net_salary' => $net,
                     'working_days' => 30,
                     'status' => 'pending',
                     'created_by' => $request->user()->id,
@@ -249,32 +269,90 @@ class SalarySlipController extends Controller
         return $active->filter(fn (User $u) => ! isset($haveSet[$u->id]))->values();
     }
 
-    /** All active staff with has_slip / slip_id for the selected month. */
-    private function activeStaffWithSlipFlag(int $year, int $month): array
+    /**
+     * Resolve year/month filters.
+     * year=all → no year filter; month forced to none.
+     * month=all|none → no month filter.
+     *
+     * @return array{0: ?int, 1: ?int, 2: int|string, 3: int|string}
+     */
+    private function resolvePeriodFilters(Request $request): array
     {
-        $slips = SalarySlip::query()
-            ->where('year', $year)
-            ->where('month', $month)
+        $yearRaw = strtolower(trim((string) $request->get('year', (string) now()->year)));
+        $monthRaw = strtolower(trim((string) $request->get('month', (string) now()->month)));
+
+        $allYears = $yearRaw === 'all' || $yearRaw === '0';
+        if ($allYears) {
+            return [null, null, 'all', 'none'];
+        }
+
+        $year = (int) $yearRaw;
+        if ($year < 2020 || $year > 2100) {
+            $year = (int) now()->year;
+        }
+
+        $allMonths = in_array($monthRaw, ['all', 'none', '0', ''], true);
+        if ($allMonths) {
+            return [$year, null, $year, 'all'];
+        }
+
+        $month = (int) $monthRaw;
+        if ($month < 1 || $month > 12) {
+            $month = (int) now()->month;
+        }
+
+        return [$year, $month, $year, $month];
+    }
+
+    /** Active staff with slip flag/status/amounts for period (month, year, or all). */
+    private function activeStaffWithSlipFlag(?int $year, ?int $month): array
+    {
+        $slipsQuery = SalarySlip::query()
             ->whereIn('status', ['pending', 'paid'])
-            ->get(['id', 'user_id'])
-            ->keyBy('user_id');
+            ->orderByDesc('year')
+            ->orderByDesc('month')
+            ->orderByDesc('id');
+
+        if ($year !== null) {
+            $slipsQuery->where('year', $year);
+        }
+        if ($month !== null) {
+            $slipsQuery->where('month', $month);
+        }
+
+        $grouped = $slipsQuery
+            ->get(['id', 'user_id', 'status', 'basic_salary', 'allowances', 'deductions', 'net_salary', 'paid_at', 'year', 'month'])
+            ->groupBy(fn (SalarySlip $s) => (int) $s->user_id);
 
         return User::query()
             ->with('role:id,name')
             ->where('is_active', true)
             ->orderBy('name')
             ->get(['id', 'name', 'staff_code', 'monthly_salary', 'role_id'])
-            ->map(function (User $u) use ($slips) {
-                $slip = $slips->get($u->id);
+            ->map(function (User $u) use ($grouped, $month) {
+                $base = (float) ($u->monthly_salary ?? 0);
+                $userSlips = $grouped->get((int) $u->id) ?? collect();
+                $latest = $userSlips->first();
+                $hasSlip = $userSlips->isNotEmpty();
+                $hasPending = $userSlips->contains(fn (SalarySlip $s) => $s->status === 'pending');
+                $status = ! $hasSlip ? null : ($hasPending ? 'pending' : 'paid');
+                $net = $hasSlip ? round((float) $userSlips->sum('net_salary'), 2) : 0.0;
+                $singleMonth = $month !== null;
 
                 return [
                     'id' => $u->id,
                     'name' => $u->name,
                     'staff_code' => $u->staff_code,
                     'role_name' => $u->role?->name,
-                    'monthly_salary' => (float) ($u->monthly_salary ?? 0),
-                    'has_slip' => (bool) $slip,
-                    'slip_id' => $slip?->id,
+                    'monthly_salary' => $base,
+                    'has_slip' => $hasSlip,
+                    'slip_id' => $latest?->id,
+                    'slip_status' => $status,
+                    'paid_at' => $latest?->paid_at?->toDateTimeString(),
+                    'basic_salary' => $latest ? (float) $latest->basic_salary : $base,
+                    'allowances' => $singleMonth && $latest ? (float) $latest->allowances : ($hasSlip ? round((float) $userSlips->sum('allowances'), 2) : 0.0),
+                    'deductions' => $singleMonth && $latest ? (float) $latest->deductions : ($hasSlip ? round((float) $userSlips->sum('deductions'), 2) : 0.0),
+                    'net_salary' => $net,
                 ];
             })
             ->values()
@@ -290,6 +368,7 @@ class SalarySlipController extends Controller
         $data = $request->validate([
             'basic_salary' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
             'allowances' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
+            'opd_earnings' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
             'deductions' => ['nullable', 'numeric', 'min:0', 'max:9999999'],
             'notes' => ['nullable', 'string', 'max:500'],
         ]);
@@ -300,14 +379,18 @@ class SalarySlipController extends Controller
         $allowances = array_key_exists('allowances', $data)
             ? round((float) $data['allowances'], 2)
             : (float) $salarySlip->allowances;
+        $opdEarnings = array_key_exists('opd_earnings', $data)
+            ? round((float) $data['opd_earnings'], 2)
+            : (float) ($salarySlip->opd_earnings ?? 0);
         $deductions = array_key_exists('deductions', $data)
             ? round((float) $data['deductions'], 2)
             : (float) $salarySlip->deductions;
-        $net = round(max(0, $basic + $allowances - $deductions), 2);
+        $net = round(max(0, $basic + $allowances + $opdEarnings - $deductions), 2);
 
         $salarySlip->update([
             'basic_salary' => $basic,
             'allowances' => $allowances,
+            'opd_earnings' => $opdEarnings,
             'deductions' => $deductions,
             'net_salary' => $net,
             'notes' => array_key_exists('notes', $data) ? ($data['notes'] ?: null) : $salarySlip->notes,
@@ -395,6 +478,7 @@ class SalarySlipController extends Controller
             'period_label' => $period->format('F Y'),
             'basic_salary' => (float) $slip->basic_salary,
             'allowances' => (float) $slip->allowances,
+            'opd_earnings' => (float) ($slip->opd_earnings ?? 0),
             'deductions' => (float) $slip->deductions,
             'net_salary' => (float) $slip->net_salary,
             'working_days' => (int) $slip->working_days,
@@ -438,15 +522,17 @@ class SalarySlipController extends Controller
         $marked = StaffAttendance::query()
             ->where('user_id', $userId)
             ->whereBetween('attendance_date', [$start->toDateString(), $end->toDateString()])
-            ->get()
+            ->get(['attendance_date', 'check_in_at'])
             ->keyBy(fn (StaffAttendance $a) => $a->attendance_date?->format('Y-m-d'));
 
         $days = [];
         $present = 0;
         $absent = 0;
         $upcoming = 0;
+        $daysInMonth = $start->daysInMonth;
 
-        for ($d = $start->copy(); $d->lte($end); $d->addDay()) {
+        for ($day = 1; $day <= $daysInMonth; $day++) {
+            $d = $start->copy()->day($day);
             $key = $d->format('Y-m-d');
             $row = $marked->get($key);
             if ($row) {
@@ -483,7 +569,7 @@ class SalarySlipController extends Controller
         }
 
         return [
-            'days_in_month' => $start->daysInMonth,
+            'days_in_month' => $daysInMonth,
             'present_count' => $present,
             'absent_count' => $absent,
             'upcoming_count' => $upcoming,
@@ -504,5 +590,16 @@ class SalarySlipController extends Controller
         }
 
         return $prefix.str_pad((string) $next, 3, '0', STR_PAD_LEFT);
+    }
+
+    /** Paid OPD doctor share for the salary month (50% of fee). */
+    private function opdEarningsFor(int $userId, int $year, int $month): float
+    {
+        return round((float) OpdSlip::query()
+            ->where('doctor_user_id', $userId)
+            ->where('status', 'paid')
+            ->whereYear('paid_at_opd', $year)
+            ->whereMonth('paid_at_opd', $month)
+            ->sum('doctor_share'), 2);
     }
 }

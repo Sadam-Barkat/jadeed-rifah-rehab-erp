@@ -9,7 +9,7 @@ Update this file whenever a security item is implemented, partially applied, or 
 | # | Item | Status | Where applied | Notes |
 |---|------|--------|---------------|-------|
 | 1 | Auth on every protected API | Done | `routes/api.php` | `/me` `/logout` require Sanctum |
-| 2 | RBAC / permission check per action | Done | `module:` + `admin` middleware | Module gates per role; patient approve/reject admin; petty/facility void = admin-finance; staff-activity + audit-logs = admin; DM/messages = any authenticated staff (own threads only) |
+| 2 | RBAC / permission check per action | Done | `module:` + `admin` middleware | Module gates per role; patient approve/reject admin; petty/facility void = admin-finance; staff-activity + audit-logs = admin; patient-costs / OPD assign = admin; OPD fee = assigned doctor; OPD invoice/pay = finance; DM/messages = any authenticated staff (own threads only) |
 | 3 | Backend input validation | Done | AuthController login | Validate email/password |
 | 4 | SQL injection prevention (ORM/prepared) | Done | Eloquent queries | No raw unsafe SQL |
 | 5 | XSS prevention | Done | React UI (no raw HTML inject) | No `dangerouslySetInnerHTML` |

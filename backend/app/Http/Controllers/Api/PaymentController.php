@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Invoice;
+use App\Models\OpdSlip;
 use App\Models\Payment;
+use App\Models\SalarySlip;
 use App\Services\AppNotifier;
 use App\Support\Audit;
 use App\Support\SecureUpload;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -102,9 +105,20 @@ class PaymentController extends Controller
         ]);
     }
 
-    public function show(Payment $payment): JsonResponse
+    public function show(Request $request, Payment $payment): JsonResponse
     {
         $payment->load(['patient', 'invoice', 'creator', 'approver']);
+
+        $user = $request->user()?->loadMissing('role');
+        $slug = $user?->role?->slug ?? '';
+        $doctorSlugs = ['consultant-psychiatrist', 'medical-officer', 'doctor'];
+        if (in_array($slug, $doctorSlugs, true)) {
+            $opdSlipId = (int) ($payment->invoice?->opd_slip_id ?: 0);
+            $opd = $opdSlipId > 0 ? OpdSlip::query()->find($opdSlipId) : null;
+            if (! $opd || (int) $opd->doctor_user_id !== (int) $user->id) {
+                return response()->json(['message' => 'You do not have access to this payment.'], 403);
+            }
+        }
 
         return response()->json(['data' => $this->payload($payment, true)]);
     }
@@ -154,10 +168,12 @@ class PaymentController extends Controller
                         throw new \RuntimeException('Cannot record payment on a '.$invoice->status.' invoice ('.$invoice->invoice_code.').');
                     }
 
+                    $isOpd = (int) ($invoice->opd_slip_id ?: 0) > 0;
+
                     if ($patientId === null) {
-                        $patientId = (int) $invoice->patient_id;
-                        $admissionId = (int) $invoice->admission_id;
-                    } elseif ((int) $invoice->patient_id !== $patientId || (int) $invoice->admission_id !== $admissionId) {
+                        $patientId = (int) ($invoice->patient_id ?: 0);
+                        $admissionId = (int) ($invoice->admission_id ?: 0);
+                    } elseif (! $isOpd && ((int) $invoice->patient_id !== $patientId || (int) $invoice->admission_id !== $admissionId)) {
                         throw new \RuntimeException('All selected invoices must belong to the same patient.');
                     }
 
@@ -178,7 +194,8 @@ class PaymentController extends Controller
                             ->whereIn('approval_status', ['pending', 'approved'])
                             ->count() + 1);
 
-                    $created[] = Payment::query()->create([
+                    $approvalStatus = $isOpd ? 'approved' : 'pending';
+                    $payment = Payment::query()->create([
                         'payment_code' => $this->nextCode(),
                         'invoice_id' => $invoice->id,
                         'patient_id' => $invoice->patient_id,
@@ -189,9 +206,34 @@ class PaymentController extends Controller
                         'reference' => $data['reference'] ?? null,
                         'notes' => $data['notes'] ?? null,
                         'proof_image_path' => $proofPath,
-                        'approval_status' => 'pending',
+                        'approval_status' => $approvalStatus,
+                        'approved_by' => $isOpd ? $request->user()->id : null,
+                        'approved_at' => $isOpd ? now() : null,
                         'created_by' => $request->user()->id,
-                    ])->load(['patient', 'invoice', 'creator', 'approver']);
+                    ]);
+
+                    if ($isOpd) {
+                        $paid = round((float) $invoice->paid_amount + $available, 2);
+                        $balance = round((float) $invoice->total_amount - $paid, 2);
+                        $invoice->update([
+                            'paid_amount' => $paid,
+                            'balance' => max($balance, 0),
+                            'status' => $balance <= 0 ? 'paid' : 'unpaid',
+                        ]);
+
+                        OpdSlip::query()->where('id', $invoice->opd_slip_id)->update([
+                            'status' => 'paid',
+                            'payment_id' => $payment->id,
+                            'paid_at_opd' => now(),
+                        ]);
+
+                        $opd = OpdSlip::query()->find($invoice->opd_slip_id);
+                        if ($opd) {
+                            $this->creditOpdDoctorShareToSalary($opd);
+                        }
+                    }
+
+                    $created[] = $payment->load(['patient', 'invoice', 'creator', 'approver']);
                 }
 
                 return collect($created);
@@ -203,41 +245,79 @@ class PaymentController extends Controller
         $first = $payments->first();
         $totalAmount = round((float) $payments->sum('amount'), 2);
         $count = $payments->count();
+        $isOpdBatch = $payments->contains(fn (Payment $p) => (int) ($p->invoice?->opd_slip_id ?: 0) > 0);
 
         Audit::log(
-            'payment.request',
+            $isOpdBatch ? 'payment.opd' : 'payment.request',
             'billing',
             'payment',
             $first->id,
             $count > 1
                 ? "Payment batch ({$count}) for {$first->payment_code}"
-                : "Payment request {$first->payment_code}"
+                : "Payment {$first->payment_code}"
         );
 
-        $patientLabel = $first->patient?->full_name ?: 'Patient';
+        $patientLabel = $first->patient?->full_name
+            ?: ($first->invoice?->guest_name ?: 'Patient');
         $body = $count > 1
             ? trim($patientLabel).' · '.$count.' invoices · PKR '.number_format($totalAmount, 0)
             : trim($patientLabel).' · PKR '.number_format($totalAmount, 0).' · '.$first->method;
 
-        app(AppNotifier::class)->notifyRoleSlugs(
-            ['admin'],
-            'payment.pending',
-            'Payment approval',
-            $body,
-            '/app/payments/'.$first->id,
-            [
-                'payment_id' => $first->id,
-                'payment_ids' => $payments->pluck('id')->values()->all(),
-                'patient_id' => $first->patient_id,
-                'amount' => $totalAmount,
-            ],
-            $request->user()->id,
-        );
+        if ($isOpdBatch) {
+            $opd = OpdSlip::query()->find($first->invoice?->opd_slip_id);
+            $notifyIds = collect([$opd?->doctor_user_id])->filter()->unique()->values()->all();
+            $payLink = '/app/payments/'.$first->id;
+            app(AppNotifier::class)->notifyRoleSlugs(
+                ['admin'],
+                'opd_slip.paid',
+                'OPD payment received',
+                $body,
+                $payLink,
+                [
+                    'payment_id' => $first->id,
+                    'opd_slip_id' => $opd?->id,
+                    'amount' => $totalAmount,
+                ],
+                $request->user()->id,
+            );
+            if ($notifyIds !== []) {
+                app(AppNotifier::class)->notifyUsers(
+                    $notifyIds,
+                    'opd_slip.paid',
+                    'OPD payment received',
+                    $body,
+                    $payLink,
+                    [
+                        'payment_id' => $first->id,
+                        'opd_slip_id' => $opd?->id,
+                        'amount' => $totalAmount,
+                    ],
+                    $request->user()->id,
+                );
+            }
+        } else {
+            app(AppNotifier::class)->notifyRoleSlugs(
+                ['admin'],
+                'payment.pending',
+                'Payment approval',
+                $body,
+                '/app/payments/'.$first->id,
+                [
+                    'payment_id' => $first->id,
+                    'payment_ids' => $payments->pluck('id')->values()->all(),
+                    'patient_id' => $first->patient_id,
+                    'amount' => $totalAmount,
+                ],
+                $request->user()->id,
+            );
+        }
 
         return response()->json([
-            'message' => $count > 1
-                ? "{$count} payment requests sent for admin approval"
-                : 'Payment request sent for admin approval',
+            'message' => $isOpdBatch
+                ? ($count > 1 ? "{$count} OPD payments recorded" : 'OPD payment recorded')
+                : ($count > 1
+                    ? "{$count} payment requests sent for admin approval"
+                    : 'Payment request sent for admin approval'),
             'data' => $this->payload($first),
             'data_list' => $payments->map(fn (Payment $p) => $this->payload($p))->values(),
         ], 201);
@@ -364,9 +444,12 @@ class PaymentController extends Controller
             'collected_by_id' => $payment->created_by,
             'patient' => [
                 'id' => $payment->patient?->id,
-                'patient_code' => $payment->patient?->patient_code,
-                'full_name' => $payment->patient?->full_name,
-                'phone' => $payment->patient?->phone,
+                'patient_code' => $payment->patient?->patient_code
+                    ?: ($payment->invoice?->opd_slip_id ? 'OPD' : null),
+                'full_name' => $payment->patient?->full_name
+                    ?: ($payment->invoice?->guest_name ?: null),
+                'phone' => $payment->patient?->phone
+                    ?: ($payment->invoice?->guest_phone ?: null),
             ],
             'invoice' => [
                 'id' => $payment->invoice?->id,
@@ -378,7 +461,11 @@ class PaymentController extends Controller
                 'total_amount' => $payment->invoice?->total_amount,
                 'installment_no' => $payment->invoice?->installment_no,
                 'admission_id' => $payment->invoice?->admission_id,
+                'opd_slip_id' => $payment->invoice?->opd_slip_id,
+                'guest_name' => $payment->invoice?->guest_name,
+                'guest_phone' => $payment->invoice?->guest_phone,
             ],
+            'is_opd' => (int) ($payment->invoice?->opd_slip_id ?: 0) > 0,
         ];
 
         if ($withProgress && $payment->invoice?->admission_id) {
@@ -436,6 +523,47 @@ class PaymentController extends Controller
         }
 
         return $data;
+    }
+
+    /** Assign doctor's 50% OPD share onto pending salary slip for that month (visible on generate/edit). */
+    private function creditOpdDoctorShareToSalary(OpdSlip $opd): void
+    {
+        $doctorId = (int) ($opd->doctor_user_id ?: 0);
+        if ($doctorId < 1) {
+            return;
+        }
+
+        $paidAt = $opd->paid_at_opd ? Carbon::parse($opd->paid_at_opd) : now();
+        $year = (int) $paidAt->year;
+        $month = (int) $paidAt->month;
+
+        $opdEarnings = round((float) OpdSlip::query()
+            ->where('doctor_user_id', $doctorId)
+            ->where('status', 'paid')
+            ->whereYear('paid_at_opd', $year)
+            ->whereMonth('paid_at_opd', $month)
+            ->sum('doctor_share'), 2);
+
+        $slip = SalarySlip::query()
+            ->where('user_id', $doctorId)
+            ->where('year', $year)
+            ->where('month', $month)
+            ->where('status', 'pending')
+            ->first();
+
+        if (! $slip) {
+            return;
+        }
+
+        $net = round(max(
+            0,
+            (float) $slip->basic_salary + (float) $slip->allowances + $opdEarnings - (float) $slip->deductions
+        ), 2);
+
+        $slip->update([
+            'opd_earnings' => $opdEarnings,
+            'net_salary' => $net,
+        ]);
     }
 
     private function nextCode(): string

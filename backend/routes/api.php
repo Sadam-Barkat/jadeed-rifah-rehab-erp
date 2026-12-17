@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\FeePlanController;
 use App\Http\Controllers\Api\PlanExtensionController;
 use App\Http\Controllers\Api\InventoryItemController;
 use App\Http\Controllers\Api\InventoryMovementController;
+use App\Http\Controllers\Api\InventoryUsageSlipController;
 use App\Http\Controllers\Api\InvoiceController;
 use App\Http\Controllers\Api\KitchenMenuController;
 use App\Http\Controllers\Api\MedicalRecordController;
@@ -30,6 +31,7 @@ use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\NursingNoteController;
 use App\Http\Controllers\Api\PatientController;
 use App\Http\Controllers\Api\PaymentController;
+use App\Http\Controllers\Api\OwnerDrawController;
 use App\Http\Controllers\Api\PettyExpenseController;
 use App\Http\Controllers\Api\PsychologySessionController;
 use App\Http\Controllers\Api\MonthlyReportController;
@@ -42,6 +44,9 @@ use App\Http\Controllers\Api\DirectMessageController;
 use App\Http\Controllers\Api\TreatmentPlanController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\VisitorLogController;
+use App\Http\Controllers\Api\GatePassController;
+use App\Http\Controllers\Api\PatientCostController;
+use App\Http\Controllers\Api\OpdSlipController;
 use Illuminate\Support\Facades\Route;
 
 Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
@@ -211,11 +216,15 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('/fee-plans', [FeePlanController::class, 'store']);
         Route::get('/payments', [PaymentController::class, 'index']);
         Route::post('/payments', [PaymentController::class, 'store']);
-        Route::get('/payments/{payment}', [PaymentController::class, 'show']);
         Route::get('/plan-extensions/eligible', [PlanExtensionController::class, 'eligible']);
         Route::get('/plan-extensions', [PlanExtensionController::class, 'index']);
         Route::post('/plan-extensions', [PlanExtensionController::class, 'store']);
         Route::get('/plan-extensions/{planExtension}', [PlanExtensionController::class, 'show']);
+    });
+
+    // Payment detail (proof) — finance/admin + assigned OPD doctor (read-only for doctors).
+    Route::middleware('module:billing,accounts,admin-finance,doctors')->group(function () {
+        Route::get('/payments/{payment}', [PaymentController::class, 'show']);
     });
 
     Route::middleware('admin')->group(function () {
@@ -254,6 +263,15 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/visitor-logs/{visitorLog}', [VisitorLogController::class, 'update']);
     });
 
+    Route::middleware('module:visitors,admin-gate-pass')->group(function () {
+        Route::get('/gate-passes', [GatePassController::class, 'index']);
+        Route::get('/gate-passes/lookup-staff', [GatePassController::class, 'lookupStaff']);
+        Route::post('/gate-passes', [GatePassController::class, 'store']);
+        Route::get('/gate-passes/{gatePass}', [GatePassController::class, 'show']);
+        Route::post('/gate-passes/{gatePass}/issue', [GatePassController::class, 'issue']);
+        Route::post('/gate-passes/{gatePass}/complete', [GatePassController::class, 'complete']);
+    });
+
     // Stock in/out is Inventory Manager only (not Admin / Doctor / Pharmacist).
     Route::middleware('module:inventory')->group(function () {
         Route::get('/inventory-items', [InventoryItemController::class, 'index']);
@@ -261,6 +279,9 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/inventory-items/{inventoryItem}', [InventoryItemController::class, 'update']);
         Route::get('/inventory-movements', [InventoryMovementController::class, 'index']);
         Route::post('/inventory-movements', [InventoryMovementController::class, 'store']);
+        Route::get('/inventory-usage-slips', [InventoryUsageSlipController::class, 'index']);
+        Route::post('/inventory-usage-slips', [InventoryUsageSlipController::class, 'store']);
+        Route::get('/inventory-usage-slips/{inventoryUsageSlip}', [InventoryUsageSlipController::class, 'show']);
         Route::get('/inventory-beds', [BedController::class, 'forInventory']);
     });
 
@@ -282,12 +303,14 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/canteen-sales/summary', [CanteenSaleController::class, 'summary']);
     });
 
-    // Petty + facility bills: billing/finance enters; admin via billing or admin-finance.
+    // Petty + facility bills + owner draws: billing/finance enters; admin via billing or admin-finance.
     Route::middleware('module:billing,accounts,admin-finance')->group(function () {
         Route::get('/petty-expenses', [PettyExpenseController::class, 'index']);
         Route::post('/petty-expenses', [PettyExpenseController::class, 'store']);
         Route::get('/facility-bills', [FacilityBillController::class, 'index']);
         Route::post('/facility-bills', [FacilityBillController::class, 'store']);
+        Route::get('/owner-draws', [OwnerDrawController::class, 'index']);
+        Route::post('/owner-draws', [OwnerDrawController::class, 'store']);
     });
 
     // Salary slips — Admin only.
@@ -304,6 +327,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('module:admin-finance')->group(function () {
         Route::post('/petty-expenses/{pettyExpense}/void', [PettyExpenseController::class, 'void']);
         Route::post('/facility-bills/{facilityBill}/void', [FacilityBillController::class, 'void']);
+        Route::post('/owner-draws/{ownerDraw}/void', [OwnerDrawController::class, 'void']);
     });
 
     Route::middleware('module:kitchen,inventory')->group(function () {
@@ -342,6 +366,20 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/reports/monthly', [MonthlyReportController::class, 'show']);
     Route::middleware('admin')->group(function () {
         Route::get('/reports/staff-activity', [StaffActivityController::class, 'summary']);
+    });
+
+    Route::middleware('module:admin-patient-costs')->group(function () {
+        Route::get('/patient-costs', [PatientCostController::class, 'index']);
+    });
+
+    Route::middleware('module:reception,registration,admin-opd-slip,doctors,billing')->group(function () {
+        Route::get('/opd-slips', [OpdSlipController::class, 'index']);
+        Route::get('/opd-slips/doctors', [OpdSlipController::class, 'doctors']);
+        Route::post('/opd-slips', [OpdSlipController::class, 'store']);
+        Route::get('/opd-slips/{opdSlip}', [OpdSlipController::class, 'show']);
+        Route::post('/opd-slips/{opdSlip}/done', [OpdSlipController::class, 'done']);
+        Route::post('/opd-slips/{opdSlip}/doctor-done', [OpdSlipController::class, 'doctorDone']);
+        Route::post('/opd-slips/{opdSlip}/invoice', [OpdSlipController::class, 'createInvoice']);
     });
     Route::middleware('module:reports,owner-dashboard')->group(function () {
         Route::get('/reports/overview', [ReportController::class, 'overview']);

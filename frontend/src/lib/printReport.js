@@ -40,8 +40,10 @@ function buildPrintStyles() {
     .head img {
       width: 42px;
       height: 42px;
-      object-fit: contain;
+      object-fit: cover;
+      border-radius: 50%;
       flex-shrink: 0;
+      background: transparent;
     }
     .head-text { min-width: 0; flex: 1; }
     .org {
@@ -157,7 +159,7 @@ export function printHtmlDocument(html) {
  * Shared A4 table print — matches dashboard/pharmacy letterhead style.
  */
 export function printStockRequestSlip(request) {
-  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=7`
+  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=8`
   const code = escapeHtml(request?.request_code || 'Request')
   const dept = escapeHtml(request?.department_label || request?.department || '')
   const by = escapeHtml(request?.requested_by_name || '')
@@ -232,8 +234,117 @@ export function printStockRequestSlip(request) {
   return printHtmlDocument(html)
 }
 
+export function printKitchenUsageSlip(slip = {}) {
+  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=8`
+  const code = escapeHtml(slip?.slip_code || 'Use bill')
+  const by = escapeHtml(slip?.recorded_by || '—')
+  const when = escapeHtml(slip?.used_at_label || '—')
+  const notes = escapeHtml(slip?.notes || '')
+  const items = Array.isArray(slip?.items) ? slip.items : []
+  const head = ['#', 'Item', 'Category', 'Qty']
+    .map((col) => `<th>${escapeHtml(col)}</th>`)
+    .join('')
+  const body = items
+    .map((item, index) => `<tr>${[
+      String(index + 1),
+      item.name || '—',
+      item.category_label || item.category || '—',
+      item.qty_label || `${item.quantity ?? ''} ${item.unit || ''}`.trim() || '—',
+    ].map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`)
+    .join('')
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${code} — Jadeed Rifah Rehab</title>
+  <style>
+    ${buildPrintStyles()}
+    .invoice-box {
+      border: 1px solid #c5ced8;
+      border-radius: 8px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      font-size: 10px;
+    }
+    .invoice-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 16px;
+    }
+    .invoice-grid div span {
+      display: block;
+      font-size: 8px;
+      color: #5b6b7c;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+    .invoice-grid div strong {
+      font-size: 11px;
+      color: #12263f;
+    }
+    .sign-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      margin-top: 28px;
+    }
+    .sign-box {
+      border-top: 1px solid #12263f;
+      padding-top: 8px;
+      min-height: 48px;
+      font-size: 10px;
+    }
+    .locked-note {
+      margin: 14px 0 0;
+      font-size: 9px;
+      color: #5b6b7c;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <header class="head">
+      <img src="${logoUrl}" alt="" />
+      <div class="head-text">
+        <p class="org">Jadeed Rifah Rehab &amp; Care Center</p>
+        <p class="tagline">Kitchen use invoice</p>
+      </div>
+    </header>
+    <h1 class="title">${code}</h1>
+    <p class="meta">Official kitchen stock use record</p>
+    <div class="invoice-box">
+      <div class="invoice-grid">
+        <div><span>Bill no</span><strong>${code}</strong></div>
+        <div><span>Date &amp; time</span><strong>${when}</strong></div>
+        <div><span>Cook</span><strong>${by}</strong></div>
+        <div><span>Items</span><strong>${String(items.length || slip?.item_count || 0)}</strong></div>
+        ${notes ? `<div style="grid-column:1/-1"><span>Notes</span><strong>${notes}</strong></div>` : ''}
+      </div>
+    </div>
+    <table>
+      <thead><tr>${head}</tr></thead>
+      <tbody>${body || '<tr><td colspan="4">No items</td></tr>'}</tbody>
+    </table>
+    <div class="sign-grid">
+      <div class="sign-box">Cook signature</div>
+      <div class="sign-box">Supervisor / admin</div>
+    </div>
+    <p class="locked-note">This invoice is a saved record and cannot be edited.</p>
+    <footer class="foot">
+      <span>Jadeed Rifah Rehab &amp; Care Center</span>
+      <span>${code}</span>
+    </footer>
+  </div>
+</body>
+</html>`
+
+  return printHtmlDocument(html)
+}
+
 export function printReportTable({ title, columns = [], rows = [] }) {
-  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=7`
+  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=8`
   const safeTitle = escapeHtml(title || 'Report')
   const head = columns.map((col) => `<th>${escapeHtml(col)}</th>`).join('')
   const body = rows
@@ -279,7 +390,7 @@ export function printReportTable({ title, columns = [], rows = [] }) {
  * Print a dashboard / stock sheet without using window.print() on the app route.
  */
 export function printPageSheet({ title, rangeLabel = '', bodyHtml = '' }) {
-  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=7`
+  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=8`
   const safeTitle = escapeHtml(title || 'Report')
   const safeRange = escapeHtml(rangeLabel || '')
   const html = `<!DOCTYPE html>
@@ -367,7 +478,7 @@ export function printFeeInvoice({
   invoices = [],
   notes = '',
 } = {}) {
-  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=7`
+  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=8`
   const org = escapeHtml(facilityName || 'Jadeed Rifah Rehab & Care Center')
   const issued = new Date().toLocaleString('en-PK', {
     day: 'numeric',
@@ -385,7 +496,9 @@ export function printFeeInvoice({
       inv.collection_status_label ||
       (balance <= 0 || inv.status === 'paid' ? 'Paid' : 'Due')
     return {
-      label: invoices.length > 1 ? `Installment ${no}` : 'Fee',
+      label:
+        inv.item_label ||
+        (invoices.length > 1 ? `Installment ${no}` : packageName || 'Fee'),
       code: inv.invoice_code || '—',
       due: inv.due_date || '—',
       total,
@@ -475,10 +588,10 @@ export function printFeeInvoice({
       <img src="${logoUrl}" alt="" />
       <div class="head-text">
         <p class="org">${org}</p>
-        <p class="tagline">Fee invoice</p>
+        <p class="tagline">${escapeHtml(packageName?.toLowerCase().includes('opd') ? 'OPD invoice' : 'Fee invoice')}</p>
       </div>
     </header>
-    <h1 class="title">Payment invoice</h1>
+    <h1 class="title">${escapeHtml(packageName?.toLowerCase().includes('opd') ? 'OPD invoice' : 'Payment invoice')}</h1>
     <p class="meta">Issued ${escapeHtml(issued)}</p>
 
     <div class="invoice-box">
@@ -488,7 +601,7 @@ export function printFeeInvoice({
           <strong>${escapeHtml(patient.full_name || '—')}</strong>
         </div>
         <div>
-          <span>Patient code</span>
+          <span>${escapeHtml(patient.patient_code_label || 'Patient code')}</span>
           <strong>${escapeHtml(patient.patient_code || '—')}</strong>
         </div>
         <div>
@@ -551,7 +664,7 @@ function monthlyReportFileName(report = {}, ext = 'pdf') {
 /** Build standalone HTML for monthly report (print or download). */
 export function buildMonthlyReportHtml(report = {}, logoUrl = '') {
   const resolvedLogo =
-    logoUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/brand/jadeed-logo.png?v=7`
+    logoUrl || `${typeof window !== 'undefined' ? window.location.origin : ''}/brand/jadeed-logo.png?v=8`
   const title = escapeHtml(report.title || 'Monthly Report')
   const period = escapeHtml(report.period_label || '')
   const role = escapeHtml(report.role_label || '')
@@ -797,7 +910,7 @@ export function buildMonthlyReportHtml(report = {}, logoUrl = '') {
 }
 
 async function resolveLogoDataUrl() {
-  const fallback = `${window.location.origin}/brand/jadeed-logo.png?v=7`
+  const fallback = `${window.location.origin}/brand/jadeed-logo.png?v=8`
   try {
     const res = await fetch(fallback)
     if (!res.ok) return fallback
@@ -1014,8 +1127,290 @@ export async function downloadMonthlyReport(report = {}) {
   return true
 }
 
+/** Standard Pakistan-style person/material OUT gate pass (A4 print). */
+export function printGatePass(pass = {}) {
+  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=8`
+  const org = pass.org || 'Jadeed Rifah Rehab & Care Center'
+  const typeLabel = pass.person_type === 'staff' ? 'Staff' : 'Other / Visitor'
+  const blank = (v) => (v && String(v).trim() ? escapeHtml(v) : '&nbsp;')
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(org)} - Gate Pass</title>
+  <style>${buildPrintStyles()}
+    .gp-banner {
+      text-align: center;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      border: 2px solid #12263f;
+      padding: 7px 10px;
+      margin: 0 0 10px;
+    }
+    .gp-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px 16px;
+      font-size: 10.5px;
+      margin-bottom: 10px;
+    }
+    .gp-grid .full { grid-column: 1 / -1; }
+    .gp-grid label {
+      display: block;
+      font-size: 7.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #5b6b7c;
+      margin-bottom: 2px;
+    }
+    .gp-grid .val {
+      border-bottom: 1px solid #12263f;
+      min-height: 17px;
+      padding-bottom: 2px;
+      font-weight: 600;
+    }
+    .gp-checks {
+      display: flex;
+      gap: 18px;
+      font-size: 10px;
+      margin: 6px 0 10px;
+    }
+    .gp-checks span { white-space: nowrap; }
+    .gp-box {
+      border: 1px solid #c5ced8;
+      border-radius: 6px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      font-size: 10px;
+    }
+    .gp-box h3 {
+      margin: 0 0 6px;
+      font-size: 9px;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .gp-time {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr 1fr;
+      gap: 8px;
+      font-size: 10px;
+      margin-bottom: 8px;
+    }
+    .gp-time .val {
+      border-bottom: 1px solid #12263f;
+      min-height: 16px;
+    }
+    .gp-note {
+      margin: 8px 0 12px;
+      font-size: 8.5px;
+      color: #5b6b7c;
+      line-height: 1.4;
+    }
+    .gp-signs {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 14px;
+      margin-top: 22px;
+      font-size: 9px;
+      text-align: center;
+    }
+    .gp-signs .line {
+      border-top: 1px solid #12263f;
+      margin-top: 34px;
+      padding-top: 5px;
+      font-weight: 700;
+    }
+    .gp-stamp {
+      margin-top: 14px;
+      border: 1px dashed #5b6b7c;
+      min-height: 48px;
+      text-align: center;
+      font-size: 8.5px;
+      color: #5b6b7c;
+      padding-top: 16px;
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="head">
+      <img src="${logoUrl}" alt="" />
+      <div class="head-text">
+        <p class="org">${escapeHtml(org)}</p>
+        <p class="tagline">Security / Gate desk</p>
+      </div>
+    </div>
+    <div class="gp-banner">Gate Pass (Out)</div>
+    <div class="gp-checks">
+      <span>□ Returnable</span>
+      <span>□ Non-returnable</span>
+      <span>□ Person exit</span>
+      <span>□ Material / vehicle</span>
+    </div>
+    <div class="gp-grid">
+      <div><label>Gate pass no</label><div class="val">${blank(pass.pass_code)}</div></div>
+      <div><label>Date</label><div class="val">${blank(pass.generated_at_label)}</div></div>
+      <div><label>Name of person</label><div class="val">${blank(pass.person_name)}</div></div>
+      <div><label>Type</label><div class="val">${escapeHtml(typeLabel)}</div></div>
+      <div><label>Staff / attendance ID</label><div class="val">${blank(pass.attendance_code || pass.staff_code)}</div></div>
+      <div><label>Designation / dept</label><div class="val">${blank(pass.role_name)}</div></div>
+      <div><label>Vehicle no</label><div class="val">${blank(pass.vehicle_no)}</div></div>
+      <div><label>Contact</label><div class="val">&nbsp;</div></div>
+      <div class="full"><label>Destination / place to</label><div class="val">${blank(pass.destination)}</div></div>
+      <div class="full"><label>Purpose / reason</label><div class="val">${blank(pass.purpose)}</div></div>
+      <div class="full"><label>Items / remarks</label><div class="val">${blank(pass.notes)}</div></div>
+    </div>
+    <div class="gp-box">
+      <h3>Gate timing (security fill)</h3>
+      <div class="gp-time">
+        <div><label>Time out</label><div class="val">&nbsp;</div></div>
+        <div><label>Date out</label><div class="val">&nbsp;</div></div>
+        <div><label>Time in</label><div class="val">&nbsp;</div></div>
+        <div><label>Date in</label><div class="val">&nbsp;</div></div>
+      </div>
+    </div>
+    <p class="gp-note">
+      Hand-sign below when printing. Give the signed slip to the person. Gatekeeper receives the
+      slip at the gate and uploads a photo in the app to clear the pass.
+    </p>
+    <div class="gp-signs">
+      <div><div class="line">Authorized by</div>${escapeHtml(pass.generated_by_name || '')}</div>
+      <div><div class="line">Person leaving</div></div>
+      <div><div class="line">Security / Gate</div></div>
+    </div>
+    <div class="gp-stamp">Security out stamp with date</div>
+    <div class="foot">
+      <span>${escapeHtml(org)}</span>
+      <span>${escapeHtml(pass.pass_code || '')}</span>
+    </div>
+  </div>
+</body>
+</html>`
+  return printHtmlDocument(html)
+}
+
+/** Walk-in OPD checkup slip (A4 print). */
+export function printOpdSlip(slip = {}) {
+  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=8`
+  const org = slip.org || 'Jadeed Rifah Rehab & Care Center'
+  const blank = (v) => (v && String(v).trim() ? escapeHtml(v) : '&nbsp;')
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(org)} - OPD Slip</title>
+  <style>${buildPrintStyles()}
+    .opd-banner {
+      text-align: center;
+      font-size: 15px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      border: 2px solid #12263f;
+      padding: 7px 10px;
+      margin: 0 0 12px;
+    }
+    .opd-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px 16px;
+      font-size: 10.5px;
+      margin-bottom: 12px;
+    }
+    .opd-grid .full { grid-column: 1 / -1; }
+    .opd-grid label {
+      display: block;
+      font-size: 7.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #5b6b7c;
+      margin-bottom: 2px;
+    }
+    .opd-grid .val {
+      border-bottom: 1px solid #12263f;
+      min-height: 18px;
+      padding-bottom: 2px;
+      font-weight: 600;
+    }
+    .opd-note {
+      margin: 10px 0 14px;
+      font-size: 8.5px;
+      color: #5b6b7c;
+      line-height: 1.4;
+    }
+    .opd-signs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 18px;
+      margin-top: 28px;
+      font-size: 9px;
+      text-align: center;
+    }
+    .opd-signs .line {
+      border-top: 1px solid #12263f;
+      margin-top: 36px;
+      padding-top: 5px;
+      font-weight: 700;
+    }
+  </style>
+</head>
+<body>
+  <div class="sheet">
+    <div class="head">
+      <img src="${logoUrl}" alt="" />
+      <div class="head-text">
+        <p class="org">${escapeHtml(org)}</p>
+        <p class="tagline">Outpatient / Checkup</p>
+      </div>
+    </div>
+    <div class="opd-banner">OPD Slip</div>
+    <div class="opd-grid">
+      <div><label>Slip no</label><div class="val">${blank(slip.slip_code)}</div></div>
+      <div><label>Date</label><div class="val">${blank(slip.created_at_label)}</div></div>
+      <div><label>Patient name</label><div class="val">${blank(slip.patient_name)}</div></div>
+      <div><label>Father name</label><div class="val">${blank(slip.father_name)}</div></div>
+      <div><label>CNIC / ID</label><div class="val">${blank(slip.cnic)}</div></div>
+      <div><label>Phone</label><div class="val">${blank(slip.phone)}</div></div>
+      <div class="full"><label>Doctor</label><div class="val">${blank(slip.doctor_name)}</div></div>
+      ${
+        slip.fee_amount != null && slip.fee_amount !== ''
+          ? `<div><label>Fee</label><div class="val">${blank(
+              `PKR ${Number(slip.fee_amount || 0).toLocaleString('en-PK')}`,
+            )}</div></div>`
+          : ''
+      }
+      ${
+        slip.invoice?.invoice_code || ['invoiced', 'paid'].includes(String(slip.status || ''))
+          ? `<div><label>Invoice</label><div class="val">${blank(
+              slip.invoice?.invoice_code || 'Created',
+            )}</div></div>`
+          : ''
+      }
+      <div class="full"><label>Notes</label><div class="val">${blank(slip.notes)}</div></div>
+    </div>
+    <p class="opd-note">
+      Bring this slip to the doctor. Admin assigns the doctor after reception creates the slip.
+    </p>
+    <div class="opd-signs">
+      <div><div class="line">Reception</div>${escapeHtml(slip.created_by_name || '')}</div>
+      <div><div class="line">Doctor</div>${escapeHtml(slip.doctor_name || '')}</div>
+    </div>
+    <div class="foot">
+      <span>${escapeHtml(org)}</span>
+      <span>${escapeHtml(slip.slip_code || '')}</span>
+    </div>
+  </div>
+</body>
+</html>`
+  return printHtmlDocument(html)
+}
+
 export function printSalarySlip(slip = {}) {
-  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=7`
+  const logoUrl = `${window.location.origin}/brand/jadeed-logo.png?v=8`
   const org = 'Jadeed Rifah Rehab & Care Center'
   const money = (n) =>
     `PKR ${Number(n || 0).toLocaleString('en-PK', {
@@ -1060,6 +1455,7 @@ export function printSalarySlip(slip = {}) {
       <tbody>
         <tr><td>Basic salary</td><td>${escapeHtml(money(slip.basic_salary))}</td></tr>
         <tr><td>Bonus / extra</td><td>${escapeHtml(money(slip.allowances))}</td></tr>
+        <tr><td>OPD earnings</td><td>${escapeHtml(money(slip.opd_earnings))}</td></tr>
         <tr><td>Deductions</td><td>${escapeHtml(money(slip.deductions))}</td></tr>
         <tr><td><strong>Net salary</strong></td><td><strong>${escapeHtml(money(slip.net_salary))}</strong></td></tr>
       </tbody>

@@ -27,12 +27,19 @@ class InventoryItemController extends Controller
         }
 
         if ($isCook) {
-            $query->where('category', 'kitchen');
-        } else {
-            // Kitchen stock is cook-only — never list it for inventory/admin ops.
-            $query->where('category', '!=', 'kitchen');
+            $query->whereIn('category', InventoryItem::COOK_CATEGORIES);
             if ($category = $request->get('category')) {
-                if ($category === 'kitchen') {
+                $category = InventoryItem::normalizeCategory($category);
+                if (InventoryItem::isCookCategory($category)) {
+                    $query->where('category', $category);
+                }
+            }
+        } else {
+            // Kitchen + fuel stock is cook-only — never list for inventory/admin ops.
+            $query->whereNotIn('category', InventoryItem::COOK_CATEGORIES);
+            if ($category = $request->get('category')) {
+                $category = InventoryItem::normalizeCategory($category);
+                if (InventoryItem::isCookCategory($category)) {
                     $query->whereRaw('1 = 0');
                 } else {
                     $query->where('category', $category);
@@ -86,11 +93,12 @@ class InventoryItemController extends Controller
             'bill_image' => 'Bill image',
         ]));
 
-        $category = $isCook
-            ? 'kitchen'
-            : InventoryItem::normalizeCategory($data['category'] ?? 'general');
+        $category = InventoryItem::normalizeCategory($data['category'] ?? ($isCook ? 'kitchen' : 'general'));
 
-        if ($isCook === false && $category === 'kitchen') {
+        if ($isCook && ! InventoryItem::isCookCategory($category)) {
+            return response()->json(['message' => 'Cooks can only manage kitchen / fuel items.'], 403);
+        }
+        if (! $isCook && InventoryItem::isCookCategory($category)) {
             return response()->json(['message' => 'Kitchen items are managed by cook only.'], 403);
         }
 
@@ -150,10 +158,10 @@ class InventoryItemController extends Controller
     {
         $isCook = $request->user()?->role?->slug === 'cook';
 
-        if ($isCook && $inventoryItem->category !== 'kitchen') {
-            return response()->json(['message' => 'Cooks can only manage kitchen items.'], 403);
+        if ($isCook && ! InventoryItem::isCookCategory($inventoryItem->category)) {
+            return response()->json(['message' => 'Cooks can only manage kitchen / fuel items.'], 403);
         }
-        if (! $isCook && $inventoryItem->category === 'kitchen') {
+        if (! $isCook && InventoryItem::isCookCategory($inventoryItem->category)) {
             return response()->json(['message' => 'Kitchen items are managed by cook only.'], 403);
         }
 
@@ -175,10 +183,11 @@ class InventoryItemController extends Controller
         unset($data['bill_image']);
 
         if (array_key_exists('category', $data)) {
-            $data['category'] = $isCook
-                ? 'kitchen'
-                : InventoryItem::normalizeCategory($data['category']);
-            if (! $isCook && $data['category'] === 'kitchen') {
+            $data['category'] = InventoryItem::normalizeCategory($data['category']);
+            if ($isCook && ! InventoryItem::isCookCategory($data['category'])) {
+                return response()->json(['message' => 'Cooks can only manage kitchen / fuel items.'], 403);
+            }
+            if (! $isCook && InventoryItem::isCookCategory($data['category'])) {
                 return response()->json(['message' => 'Kitchen items are managed by cook only.'], 403);
             }
         }
@@ -225,23 +234,26 @@ class InventoryItemController extends Controller
     private function categoryOptions(bool $isCook = false): array
     {
         if ($isCook) {
-            return [[
-                'value' => 'kitchen',
-                'label' => InventoryItem::categoryLabel('kitchen'),
-            ]];
+            return collect(InventoryItem::COOK_CATEGORIES)
+                ->map(fn (string $key) => [
+                    'value' => $key,
+                    'label' => InventoryItem::categoryLabel($key),
+                ])
+                ->values()
+                ->all();
         }
 
         $fromDb = InventoryItem::query()
             ->whereNotNull('category')
             ->where('category', '!=', '')
-            ->where('category', '!=', 'kitchen')
+            ->whereNotIn('category', InventoryItem::COOK_CATEGORIES)
             ->distinct()
             ->orderBy('category')
             ->pluck('category')
             ->all();
 
         $keys = collect(InventoryItem::CATEGORIES)
-            ->reject(fn (string $key) => $key === 'kitchen')
+            ->reject(fn (string $key) => InventoryItem::isCookCategory($key))
             ->merge($fromDb)
             ->unique()
             ->values();

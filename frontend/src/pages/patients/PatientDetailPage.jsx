@@ -205,7 +205,7 @@ export default function PatientDetailPage() {
       <div className="gov-form" id="patient-print">
         <header className="gov-form-head">
           <div className="gov-brand-row">
-            <img className="gov-brand-logo" src="/brand/jadeed-logo.png?v=7" alt="" />
+            <img className="gov-brand-logo" src="/brand/jadeed-logo.png?v=8" alt="" />
             <p className="gov-org">Jadeed Rifah Rehab &amp; Care Center</p>
           </div>
           <h2 className="gov-title">{formTitle}</h2>

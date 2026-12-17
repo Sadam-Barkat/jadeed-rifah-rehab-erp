@@ -39,6 +39,7 @@ class PettyExpenseSeeder extends Seeder
                     'amount' => $amount,
                     'spent_for' => $spentFor,
                     'reason' => $reason,
+                    'received_by' => $spentFor,
                     'payment_method' => $i % 2 === 0 ? 'cash' : 'bank',
                     'notes' => null,
                     'status' => 'posted',

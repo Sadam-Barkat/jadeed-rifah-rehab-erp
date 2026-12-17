@@ -773,7 +773,7 @@ export default function FeesPaymentsPanel() {
               <p className="panel-copy">No extension requests yet.</p>
             </section>
           ) : (
-            <div className="scroll-panel entity-card-grid">
+            <div className="entity-card-scroll"><div className="entity-card-grid">
               {extensionsPage.rows.map((row) => (
                 <article key={row.id} className="entity-card">
                   <div className="entity-card-top">
@@ -815,7 +815,7 @@ export default function FeesPaymentsPanel() {
                   ) : null}
                 </article>
               ))}
-            </div>
+            </div></div>
           )}
           <Pagination
             page={extensionsPage.page}
@@ -830,7 +830,7 @@ export default function FeesPaymentsPanel() {
               <p className="panel-copy">No requests awaiting approval.</p>
             </section>
           ) : (
-            <div className="scroll-panel entity-card-grid">
+            <div className="entity-card-scroll"><div className="entity-card-grid">
               {awaitingPage.rows.map((p) => (
                 <article key={p.key} className="entity-card">
                   <div className="entity-card-top">
@@ -879,7 +879,7 @@ export default function FeesPaymentsPanel() {
                   </dl>
                 </article>
               ))}
-            </div>
+            </div></div>
           )}
           {awaitingPage.total > 0 ? (
             <Pagination
@@ -897,7 +897,7 @@ export default function FeesPaymentsPanel() {
               <p className="panel-copy">No patients waiting for payment.</p>
             </section>
           ) : (
-            <div className="scroll-panel entity-card-grid">
+            <div className="entity-card-scroll"><div className="entity-card-grid">
               {pendingPage.rows.map((g) => (
                 <button
                   key={g.key}
@@ -935,7 +935,7 @@ export default function FeesPaymentsPanel() {
                   <span className="fees-card-hint">View invoices</span>
                 </button>
               ))}
-            </div>
+            </div></div>
           )}
           {pendingPage.total > 0 ? (
             <Pagination
@@ -953,7 +953,7 @@ export default function FeesPaymentsPanel() {
               <p className="panel-copy">No fully cleared patients yet.</p>
             </section>
           ) : (
-            <div className="scroll-panel entity-card-grid">
+            <div className="entity-card-scroll"><div className="entity-card-grid">
               {clearedPage.rows.map((g) => (
                 <button
                   key={g.key}
@@ -985,7 +985,7 @@ export default function FeesPaymentsPanel() {
                   <span className="fees-card-hint">View invoices</span>
                 </button>
               ))}
-            </div>
+            </div></div>
           )}
           {clearedPage.total > 0 ? (
             <Pagination

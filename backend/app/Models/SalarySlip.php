@@ -14,6 +14,7 @@ class SalarySlip extends Model
         'month',
         'basic_salary',
         'allowances',
+        'opd_earnings',
         'deductions',
         'net_salary',
         'working_days',
@@ -30,6 +31,7 @@ class SalarySlip extends Model
         return [
             'basic_salary' => 'decimal:2',
             'allowances' => 'decimal:2',
+            'opd_earnings' => 'decimal:2',
             'deductions' => 'decimal:2',
             'net_salary' => 'decimal:2',
             'paid_at' => 'datetime',

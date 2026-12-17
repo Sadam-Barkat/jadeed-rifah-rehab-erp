@@ -9,19 +9,25 @@ class FacilityBill extends Model
 {
     public const TYPES = [
         'electricity',
-        'gas',
         'rent',
         'water',
+        'wasa',
         'internet',
+        'sim_package',
+        'dhobhi',
+        'barber',
         'other',
     ];
 
     public const TYPE_LABELS = [
         'electricity' => 'Electricity',
-        'gas' => 'Gas',
-        'rent' => 'Rent',
+        'rent' => 'Building rent',
         'water' => 'Water',
+        'wasa' => 'WASA',
         'internet' => 'Internet',
+        'sim_package' => 'Sim package',
+        'dhobhi' => 'Dhobhi',
+        'barber' => 'Barber',
         'other' => 'Other',
     ];
 

@@ -315,7 +315,7 @@ export default function DischargePage() {
         ) : rows.length === 0 ? (
           <p className="panel-copy">{emptyCopy}</p>
         ) : (
-          <div className="scroll-panel entity-card-grid">
+          <div className="entity-card-scroll"><div className="entity-card-grid">
             {rows.map((row) => {
               const duesOpen = activeStage !== 'discharged' && row.fee && !row.fee.fee_cleared
               return (
@@ -376,7 +376,7 @@ export default function DischargePage() {
               </button>
               )
             })}
-          </div>
+          </div></div>
         )}
       </section>
 

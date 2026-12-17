@@ -55,7 +55,13 @@ function whatsappNumber(phone) {
   return digits
 }
 
+function appLoginUrl() {
+  if (typeof window === 'undefined') return ''
+  return window.location.origin
+}
+
 function credentialsMessage(creds) {
+  const loginUrl = appLoginUrl()
   if (creds.attendance_only) {
     return [
       'Attendance staff — Jadeed Rifah Rehab ERP',
@@ -69,10 +75,12 @@ function credentialsMessage(creds) {
   return [
     'Login credentials — Jadeed Rifah Rehab ERP',
     '',
+    `Login link: ${loginUrl}`,
     `Email: ${creds.email || '—'}`,
     `Password: ${creds.temporary_password || '—'}`,
     `Attendance code: ${creds.attendance_code || '—'}`,
     '',
+    'Open the login link, sign in, then use Install app / Add to Home screen if needed.',
     'Show attendance code at the gate for daily check-in.',
   ].join('\n')
 }
@@ -680,7 +688,8 @@ export default function UsersPage({ embedded = false }) {
           {statusTab === 'inactive' ? 'No inactive staff.' : 'No staff found.'}
         </p>
       ) : (
-        <div className="scroll-panel entity-card-grid">
+        <div className="entity-card-scroll">
+          <div className="entity-card-grid" key={`staff-grid-${statusTab}-${page}-${users.length}`}>
           {users.map((u) => (
             <article key={u.id} className={`entity-card ${u.is_active ? '' : 'is-inactive'}`}>
               <div className="entity-card-top">
@@ -758,6 +767,7 @@ export default function UsersPage({ embedded = false }) {
               </div>
             </article>
           ))}
+          </div>
         </div>
       )}
 
@@ -902,6 +912,14 @@ export default function UsersPage({ embedded = false }) {
                 </>
               ) : (
                 <>
+                  <div>
+                    <span>Login link</span>
+                    <strong>
+                      <a href={appLoginUrl()} target="_blank" rel="noreferrer">
+                        {appLoginUrl()}
+                      </a>
+                    </strong>
+                  </div>
                   <div>
                     <span>Email</span>
                     <strong>{credentials.email || '—'}</strong>

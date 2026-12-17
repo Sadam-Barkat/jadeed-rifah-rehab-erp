@@ -26,13 +26,17 @@ const MONTH_OPTIONS = [
   { value: '12', label: 'December' },
 ]
 
-const emptyEdit = { basic: '', bonus: '', deductions: '', notes: '' }
+const emptyEdit = { basic: '', bonus: '', opd: '', deductions: '', notes: '' }
 
 export default function SalarySlipsPanel() {
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const [year, setYear] = useState(String(searchParams.get('year') || CURRENT.year))
-  const [month, setMonth] = useState(String(searchParams.get('month') || CURRENT.month))
+  const initialYear = String(searchParams.get('year') || CURRENT.year)
+  const initialMonth =
+    initialYear === 'all' ? 'none' : String(searchParams.get('month') || CURRENT.month)
+
+  const [year, setYear] = useState(initialYear)
+  const [month, setMonth] = useState(initialMonth)
   const [staffSearch, setStaffSearch] = useState('')
   const [debouncedStaff, setDebouncedStaff] = useState('')
   const [loading, setLoading] = useState(true)
@@ -46,6 +50,7 @@ export default function SalarySlipsPanel() {
   const [viewRow, setViewRow] = useState(null)
   const [editForm, setEditForm] = useState(emptyEdit)
 
+  const periodLocked = year === 'all' || month === 'all' || month === 'none'
   const canEdit = Boolean(viewRow && viewRow.status === 'pending')
 
   const previewNet = useMemo(() => {
@@ -53,9 +58,10 @@ export default function SalarySlipsPanel() {
     if (!canEdit) return Number(viewRow.net_salary || 0)
     const basic = Number(editForm.basic || 0)
     const bonus = Number(editForm.bonus || 0)
+    const opd = Number(editForm.opd || 0)
     const ded = Number(editForm.deductions || 0)
-    return Math.max(0, Math.round((basic + bonus - ded) * 100) / 100)
-  }, [viewRow, canEdit, editForm.basic, editForm.bonus, editForm.deductions])
+    return Math.max(0, Math.round((basic + bonus + opd - ded) * 100) / 100)
+  }, [viewRow, canEdit, editForm.basic, editForm.bonus, editForm.opd, editForm.deductions])
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedStaff(staffSearch.trim().toLowerCase()), 350)
@@ -69,6 +75,10 @@ export default function SalarySlipsPanel() {
     setSearchParams(next, { replace: true })
   }, [year, month])
 
+  useEffect(() => {
+    if (year === 'all' && month !== 'none') setMonth('none')
+  }, [year, month])
+
   async function load() {
     setLoading(true)
     try {
@@ -76,7 +86,36 @@ export default function SalarySlipsPanel() {
       const res = await api(`/salary-slips?${q}`)
       setCounts(res.meta?.counts || { pending: 0, paid: 0 })
       setCanGenerateAll(Boolean(res.meta?.can_generate_all))
-      setStaffList(Array.isArray(res.meta?.staff_list) ? res.meta.staff_list : [])
+      const list = Array.isArray(res.meta?.staff_list) ? res.meta.staff_list : []
+      const concretePeriod = year !== 'all' && month !== 'all' && month !== 'none'
+      if (!concretePeriod) {
+        setStaffList(list)
+      } else {
+        const slips = Array.isArray(res.data) ? res.data : []
+        const slipByStaffId = new Map()
+        slips.forEach((slip) => {
+          const sid = Number(slip?.staff?.id)
+          if (Number.isFinite(sid) && sid > 0) slipByStaffId.set(sid, slip)
+        })
+        setStaffList(
+          list.map((s) => {
+            const slip = slipByStaffId.get(Number(s.id))
+            if (!slip) return s
+            return {
+              ...s,
+              has_slip: true,
+              slip_id: slip.id,
+              slip_status: slip.status || s.slip_status,
+              paid_at: slip.paid_at || s.paid_at || null,
+              basic_salary: slip.basic_salary,
+              allowances: slip.allowances,
+              opd_earnings: slip.opd_earnings,
+              deductions: slip.deductions,
+              net_salary: slip.net_salary,
+            }
+          })
+        )
+      }
       const years = Array.isArray(res.meta?.available_years) ? res.meta.available_years.map(String) : []
       setAvailableYears(years.length ? years : [String(CURRENT.year)])
     } catch (err) {
@@ -107,29 +146,52 @@ export default function SalarySlipsPanel() {
   }, [availableYears])
 
   useEffect(() => {
+    if (year === 'all') return
     if (yearOptions.length && !yearOptions.includes(String(year))) {
       setYear(String(CURRENT.year))
     }
   }, [yearOptions, year])
 
+  function handleYearChange(nextYear) {
+    setYear(nextYear)
+    if (nextYear === 'all') setMonth('none')
+    else if (month === 'none') setMonth('all')
+  }
+
+  function handleMonthChange(nextMonth) {
+    if (year === 'all') return
+    setMonth(nextMonth)
+  }
+
+  function resetFilters() {
+    setYear(String(CURRENT.year))
+    setMonth(String(CURRENT.month))
+    setStaffSearch('')
+  }
+
   function fillEdit(row) {
     setEditForm({
       basic: String(row.basic_salary ?? 0),
       bonus: String(row.allowances ?? 0),
+      opd: String(row.opd_earnings ?? 0),
       deductions: String(row.deductions ?? 0),
       notes: row.notes || '',
     })
   }
 
   async function openView(row) {
-    setViewRow(row)
-    fillEdit(row)
+    const seed = { ...row, attendance: null }
+    setViewRow(seed)
+    fillEdit(seed)
     setViewLoading(true)
     try {
       const res = await api(`/salary-slips/${row.id}`)
-      const full = res.data || row
+      const full = { ...(res.data || row), attendance: null }
       setViewRow(full)
       fillEdit(full)
+      const attRes = await api(`/salary-slips/${row.id}?attendance=1`)
+      const attendance = attRes.data?.attendance || null
+      setViewRow((prev) => (prev && Number(prev.id) === Number(row.id) ? { ...prev, attendance } : prev))
     } catch (err) {
       toast.error(err.message || 'Failed to load slip details')
     } finally {
@@ -149,6 +211,7 @@ export default function SalarySlipsPanel() {
       body: {
         basic_salary: Number(editForm.basic || 0),
         allowances: Number(editForm.bonus || 0),
+        opd_earnings: Number(editForm.opd || 0),
         deductions: Number(editForm.deductions || 0),
         notes: editForm.notes || null,
       },
@@ -206,6 +269,7 @@ export default function SalarySlipsPanel() {
         ...slip,
         basic_salary: Number(slip.basic_salary || 0),
         allowances: Number(slip.allowances || 0),
+        opd_earnings: Number(slip.opd_earnings || 0),
         deductions: Number(slip.deductions || 0),
         net_salary: Number(slip.net_salary || 0),
       })
@@ -218,7 +282,7 @@ export default function SalarySlipsPanel() {
   }
 
   async function handleGenerate() {
-    if (!canGenerateAll) return
+    if (!canGenerateAll || periodLocked) return
     setBusy(true)
     try {
       const res = await api('/salary-slips/generate', {
@@ -235,7 +299,7 @@ export default function SalarySlipsPanel() {
   }
 
   async function handleGenerateOne(staffId) {
-    if (!staffId) return
+    if (!staffId || periodLocked) return
     setBusyStaffId(String(staffId))
     setBusy(true)
     try {
@@ -263,34 +327,68 @@ export default function SalarySlipsPanel() {
   return (
     <div className="page-stack">
       <div className="list-toolbar salary-slip-toolbar no-print">
-        <select className="ui-select" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
-          {MONTH_OPTIONS.map((m) => (
-            <option key={m.value} value={m.value}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-        <select className="ui-select" value={year} onChange={(e) => setYear(e.target.value)} aria-label="Year">
-          {yearOptions.map((y) => (
-            <option key={y} value={y}>
-              {y}
-            </option>
-          ))}
-        </select>
-        <Button
-          type="button"
-          size="sm"
-          disabled={busy || loading || !canGenerateAll}
-          onClick={handleGenerate}
-          title={!canGenerateAll ? 'All active staff already have slips this month' : undefined}
-        >
-          {busy && !busyStaffId ? 'Working…' : 'Generate all'}
-        </Button>
+        <div className="salary-slip-toolbar-left">
+          <select
+            className="ui-select"
+            value={month}
+            onChange={(e) => handleMonthChange(e.target.value)}
+            aria-label="Month"
+            disabled={year === 'all'}
+          >
+            {year === 'all' ? (
+              <option value="none">None</option>
+            ) : (
+              <>
+                <option value="all">All</option>
+                {MONTH_OPTIONS.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </>
+            )}
+          </select>
+          <select
+            className="ui-select"
+            value={year}
+            onChange={(e) => handleYearChange(e.target.value)}
+            aria-label="Year"
+          >
+            <option value="all">All</option>
+            {yearOptions.map((y) => (
+              <option key={y} value={y}>
+                {y}
+              </option>
+            ))}
+          </select>
+          <Button type="button" size="sm" variant="secondary" disabled={busy || loading} onClick={resetFilters}>
+            Reset
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy || loading || periodLocked || !canGenerateAll}
+            onClick={handleGenerate}
+            title={
+              periodLocked
+                ? 'Select a specific month and year to generate'
+                : !canGenerateAll
+                  ? 'All active staff already have slips this month'
+                  : undefined
+            }
+          >
+            {busy && !busyStaffId ? 'Working…' : 'Generate all'}
+          </Button>
+        </div>
+        <div className="salary-slip-toolbar-counts" aria-label="Salary slip counts">
+          <span className="salary-count-chip is-unpaid">
+            Unpaid <strong>{counts.pending}</strong>
+          </span>
+          <span className="salary-count-chip is-paid">
+            Paid <strong>{counts.paid}</strong>
+          </span>
+        </div>
       </div>
-
-      <p className="panel-copy">
-        Pending {counts.pending} · Paid {counts.paid}
-      </p>
 
       <section className="panel salary-individual-panel">
         <div className="panel-head salary-staff-head">
@@ -317,49 +415,106 @@ export default function SalarySlipsPanel() {
                 <div className="salary-row salary-row-head salary-row-staff" aria-hidden="true">
                   <span>Staff</span>
                   <span>Salary</span>
+                  <span>Given this month</span>
+                  <span>Status</span>
                   <span>Action</span>
                 </div>
-                {filteredStaff.map((s) => (
-                  <div key={s.id} className="salary-row salary-row-staff">
-                    <div className="salary-row-main">
-                      <strong>{s.name || 'Staff'}</strong>
-                      <div className="muted">
-                        {[s.staff_code, s.role_name].filter(Boolean).join(' · ')}
+                {filteredStaff.map((s) => {
+                  const hasSlip = Boolean(s.has_slip && s.slip_id)
+                  const rawStatus = String(s.slip_status || '').toLowerCase().trim()
+                  const status = !hasSlip
+                    ? ''
+                    : rawStatus === 'paid' || s.paid_at
+                      ? 'paid'
+                      : rawStatus === 'pending' || rawStatus === ''
+                        ? 'pending'
+                        : rawStatus
+                  const salary = Number(s.monthly_salary || 0)
+                  const basic = Number(hasSlip ? s.basic_salary : salary)
+                  const bonus = Number(hasSlip ? s.allowances || 0 : 0)
+                  const opdEarn = Number(hasSlip ? s.opd_earnings || 0 : 0)
+                  const ded = Number(hasSlip ? s.deductions || 0 : 0)
+                  const net = Number(hasSlip ? s.net_salary : 0)
+                  const hasAdjust = hasSlip && (bonus > 0 || opdEarn > 0 || ded > 0)
+                  const statusBadge =
+                    status === 'paid'
+                      ? { className: 'badge badge-ok', label: 'Paid' }
+                      : status === 'pending'
+                        ? { className: 'badge badge-warn', label: 'Unpaid' }
+                        : { className: 'badge', label: 'No slip' }
+
+                  return (
+                    <div key={s.id} className="salary-row salary-row-staff">
+                      <div className="salary-row-main">
+                        <strong>{s.name || 'Staff'}</strong>
+                        <div className="muted">
+                          {[s.staff_code, s.role_name].filter(Boolean).join(' · ')}
+                        </div>
+                      </div>
+                      <div className="salary-row-amount salary-row-salary">{formatPkr(salary)}</div>
+                      <div className="salary-row-amount salary-row-given">
+                        {status === 'paid' ? (
+                          <>
+                            <strong>{formatPkr(net)}</strong>
+                            {hasAdjust ? (
+                              <div className="muted salary-row-amount-meta">
+                                {[
+                                  bonus > 0 ? `Bonus ${formatPkr(bonus)}` : '',
+                                  opdEarn > 0 ? `OPD ${formatPkr(opdEarn)}` : '',
+                                  ded > 0 ? `Ded ${formatPkr(ded)}` : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </div>
+                            ) : null}
+                          </>
+                        ) : (
+                          formatPkr(0)
+                        )}
+                      </div>
+                      <div className="salary-row-status">
+                        <span className={statusBadge.className}>{statusBadge.label}</span>
+                      </div>
+                      <div className="salary-row-action">
+                        {hasSlip ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() =>
+                              openView({
+                                id: s.slip_id,
+                                staff: {
+                                  name: s.name,
+                                  staff_code: s.staff_code,
+                                  role_name: s.role_name,
+                                },
+                                status,
+                                paid_at: s.paid_at || null,
+                                basic_salary: basic,
+                                allowances: bonus,
+                                opd_earnings: opdEarn,
+                                deductions: ded,
+                                net_salary: net,
+                              })
+                            }
+                          >
+                            View
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={busy || periodLocked}
+                            title={periodLocked ? 'Select a specific month and year to generate' : undefined}
+                            onClick={() => handleGenerateOne(s.id)}
+                          >
+                            {busyStaffId === String(s.id) ? 'Working…' : 'Generate slip'}
+                          </Button>
+                        )}
                       </div>
                     </div>
-                    <div className="salary-row-amount">{formatPkr(s.monthly_salary)}</div>
-                    <div className="salary-row-action">
-                      {s.has_slip && s.slip_id ? (
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={() =>
-                            openView({
-                              id: s.slip_id,
-                              staff: {
-                                name: s.name,
-                                staff_code: s.staff_code,
-                                role_name: s.role_name,
-                              },
-                              status: 'pending',
-                            })
-                          }
-                        >
-                          View
-                        </Button>
-                      ) : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={busy}
-                          onClick={() => handleGenerateOne(s.id)}
-                        >
-                          {busyStaffId === String(s.id) ? 'Working…' : 'Generate slip'}
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                  )
+                })}
               </>
             )}
           </div>
@@ -378,8 +533,12 @@ export default function SalarySlipsPanel() {
                   {viewRow.period_label ? ` · ${viewRow.period_label}` : ''}
                 </p>
               </div>
-              <span className={`badge ${viewRow.status === 'paid' ? 'badge-success' : 'badge-warn'}`}>
-                {viewRow.status === 'paid' ? 'Paid' : 'Pending'}
+              <span
+                className={`badge ${
+                  viewRow.status === 'paid' || viewRow.paid_at ? 'badge-ok' : 'badge-warn'
+                }`}
+              >
+                {viewRow.status === 'paid' || viewRow.paid_at ? 'Paid' : 'Unpaid'}
               </span>
             </div>
 
@@ -407,6 +566,18 @@ export default function SalarySlipsPanel() {
                     step="1"
                     value={editForm.bonus}
                     onChange={(e) => setEditForm((p) => ({ ...p, bonus: e.target.value }))}
+                  />
+                </div>
+                <div className="ui-field">
+                  <label htmlFor="sal_opd">OPD earnings (PKR)</label>
+                  <input
+                    id="sal_opd"
+                    className="ui-input"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={editForm.opd}
+                    onChange={(e) => setEditForm((p) => ({ ...p, opd: e.target.value }))}
                   />
                 </div>
                 <div className="ui-field">
@@ -445,6 +616,10 @@ export default function SalarySlipsPanel() {
                     <tr>
                       <th scope="row">Bonus / extra</th>
                       <td>{formatPkr(viewRow.allowances)}</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">OPD earnings</th>
+                      <td>{formatPkr(viewRow.opd_earnings)}</td>
                     </tr>
                     <tr>
                       <th scope="row">Deductions</th>

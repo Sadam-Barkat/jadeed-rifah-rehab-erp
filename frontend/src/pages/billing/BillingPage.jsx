@@ -7,10 +7,12 @@ import { useAuth } from '../../context/AuthContext'
 import Button from '../../components/ui/Button'
 import { SkeletonCards } from '../../components/ui/Skeleton'
 import FeesPaymentsPanel from './FeesPaymentsPanel'
+import OpdSlipPanel from '../reception/OpdSlipPanel'
+import OwnerDrawsPanel from './OwnerDrawsPanel'
 import { currentYearMonthPlain } from '../../components/dashboard/DateRangeFilter'
 import '../pages.css'
 
-const VALID_TABS = new Set(['fees', 'petty', 'bills'])
+const VALID_TABS = new Set(['fees', 'opd', 'petty', 'bills', 'owner'])
 const CURRENT_YM = currentYearMonthPlain()
 
 const MONTH_OPTIONS = [
@@ -29,11 +31,12 @@ const MONTH_OPTIONS = [
 ]
 
 const emptyPetty = {
-  title: '',
   amount: '',
   spent_for: '',
   spent_for_custom: '',
   reason: '',
+  received_by: '',
+  received_by_custom: '',
   payment_method: 'cash',
   expense_date: new Date().toISOString().slice(0, 10),
   notes: '',
@@ -41,10 +44,13 @@ const emptyPetty = {
 
 const BILL_TYPES = [
   { value: 'electricity', label: 'Electricity' },
-  { value: 'gas', label: 'Gas' },
-  { value: 'rent', label: 'Rent' },
+  { value: 'rent', label: 'Building rent' },
   { value: 'water', label: 'Water' },
+  { value: 'wasa', label: 'WASA' },
   { value: 'internet', label: 'Internet' },
+  { value: 'sim_package', label: 'Sim package' },
+  { value: 'dhobhi', label: 'Dhobhi' },
+  { value: 'barber', label: 'Barber' },
   { value: 'other', label: 'Other' },
 ]
 
@@ -73,6 +79,7 @@ export default function BillingPage() {
   const [pettyForm, setPettyForm] = useState(emptyPetty)
   const [pettyRows, setPettyRows] = useState([])
   const [spentForOptions, setSpentForOptions] = useState([])
+  const [receivedByOptions, setReceivedByOptions] = useState([])
   const [pettyYears, setPettyYears] = useState([Number(CURRENT_YM.year)])
   const [pettyYear, setPettyYear] = useState(CURRENT_YM.year)
   const [pettyMonth, setPettyMonth] = useState(CURRENT_YM.month)
@@ -117,6 +124,7 @@ export default function BillingPage() {
     const res = await api(`/petty-expenses?${q}`)
     setPettyRows(res.data || [])
     setSpentForOptions(res.meta?.spent_for_options || [])
+    setReceivedByOptions(res.meta?.received_by_options || [])
     setPettyYears(res.meta?.available_years || [])
   }
 
@@ -180,8 +188,12 @@ export default function BillingPage() {
       pettyForm.spent_for === '__new__'
         ? (pettyForm.spent_for_custom || '').trim()
         : (pettyForm.spent_for || '').trim()
-    if (!pettyForm.title.trim() || !spentFor || !pettyForm.reason.trim()) {
-      toast.error('Item, spent for, and reason are required')
+    const receivedBy =
+      pettyForm.received_by === '__new__'
+        ? (pettyForm.received_by_custom || '').trim()
+        : (pettyForm.received_by || '').trim()
+    if (!spentFor || !pettyForm.reason.trim() || !receivedBy) {
+      toast.error('Spent for, reason, and received by are required')
       return
     }
     setSavingPetty(true)
@@ -189,17 +201,17 @@ export default function BillingPage() {
       const data = await api('/petty-expenses', {
         method: 'POST',
         body: {
-          title: pettyForm.title.trim(),
           amount: Number(pettyForm.amount),
           spent_for: spentFor,
           reason: pettyForm.reason.trim(),
+          received_by: receivedBy,
           payment_method: pettyForm.payment_method || 'cash',
           expense_date: pettyForm.expense_date || null,
           notes: pettyForm.notes || null,
         },
       })
       toast.success(`${data.data.expense_code} recorded`)
-      setPettyForm({ ...emptyPetty, spent_for: spentFor })
+      setPettyForm({ ...emptyPetty, spent_for: spentFor, received_by: receivedBy })
       await loadPetty()
     } catch (err) {
       toast.error(err.message || 'Failed to save petty expense')
@@ -264,6 +276,15 @@ export default function BillingPage() {
             <button
               type="button"
               role="tab"
+              className={`page-tab ${pageTab === 'opd' ? 'is-active' : ''}`}
+              aria-selected={pageTab === 'opd'}
+              onClick={() => setPageTab('opd')}
+            >
+              OPD slips
+            </button>
+            <button
+              type="button"
+              role="tab"
               className={`page-tab ${pageTab === 'petty' ? 'is-active' : ''}`}
               aria-selected={pageTab === 'petty'}
               onClick={() => setPageTab('petty')}
@@ -279,12 +300,25 @@ export default function BillingPage() {
             >
               Facility bills
             </button>
+            <button
+              type="button"
+              role="tab"
+              className={`page-tab ${pageTab === 'owner' ? 'is-active' : ''}`}
+              aria-selected={pageTab === 'owner'}
+              onClick={() => setPageTab('owner')}
+            >
+              Owner draws
+            </button>
           </div>
         </>
       ) : null}
 
       {loading ? (
         <SkeletonCards count={3} />
+      ) : pageTab === 'opd' ? (
+        <OpdSlipPanel mode="finance" />
+      ) : pageTab === 'owner' ? (
+        <OwnerDrawsPanel />
       ) : pageTab === 'bills' ? (
         <>
           <form className="panel form-grid no-print" onSubmit={handleBill}>
@@ -293,33 +327,44 @@ export default function BillingPage() {
             </div>
             <div className="ui-field">
               <label htmlFor="bill_type">Bill type</label>
-              <select
-                id="bill_type"
-                className="ui-select"
-                required
-                value={billForm.bill_type}
-                onChange={(e) => setBill('bill_type', e.target.value)}
-              >
-                {BILL_TYPES.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-                <option value="__new__">Add new…</option>
-              </select>
-            </div>
-            {billForm.bill_type === '__new__' ? (
-              <div className="ui-field">
-                <label htmlFor="bill_type_custom">New bill type</label>
+              {billForm.bill_type === '__new__' ? (
                 <input
-                  id="bill_type_custom"
+                  id="bill_type"
                   className="ui-input"
                   required
+                  autoFocus
                   value={billForm.bill_type_custom}
                   onChange={(e) => setBill('bill_type_custom', e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setBillForm((prev) => ({ ...prev, bill_type: 'electricity', bill_type_custom: '' }))
+                    }
+                  }}
                 />
-              </div>
-            ) : null}
+              ) : (
+                <select
+                  id="bill_type"
+                  className="ui-select"
+                  required
+                  value={billForm.bill_type}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (v === '__new__') {
+                      setBillForm((prev) => ({ ...prev, bill_type: '__new__', bill_type_custom: '' }))
+                    } else {
+                      setBill('bill_type', v)
+                    }
+                  }}
+                >
+                  {BILL_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                  <option value="__new__">Add new…</option>
+                </select>
+              )}
+            </div>
             <div className="ui-field">
               <label htmlFor="bill_amount">Amount (PKR)</label>
               <input
@@ -486,16 +531,6 @@ export default function BillingPage() {
               <h3>Add petty expense</h3>
             </div>
             <div className="ui-field">
-              <label htmlFor="petty_title">Item / what bought</label>
-              <input
-                id="petty_title"
-                className="ui-input"
-                required
-                value={pettyForm.title}
-                onChange={(e) => setPetty('title', e.target.value)}
-              />
-            </div>
-            <div className="ui-field">
               <label htmlFor="petty_amount">Amount (PKR)</label>
               <input
                 id="petty_amount"
@@ -510,34 +545,45 @@ export default function BillingPage() {
             </div>
             <div className="ui-field">
               <label htmlFor="petty_spent_for">Spent for</label>
-              <select
-                id="petty_spent_for"
-                className="ui-select"
-                required
-                value={pettyForm.spent_for}
-                onChange={(e) => setPetty('spent_for', e.target.value)}
-              >
-                <option value="">Select</option>
-                {spentForOptions.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
-                <option value="__new__">Add new…</option>
-              </select>
-            </div>
-            {pettyForm.spent_for === '__new__' ? (
-              <div className="ui-field">
-                <label htmlFor="petty_spent_for_custom">New name</label>
+              {pettyForm.spent_for === '__new__' ? (
                 <input
-                  id="petty_spent_for_custom"
+                  id="petty_spent_for"
                   className="ui-input"
                   required
+                  autoFocus
                   value={pettyForm.spent_for_custom}
                   onChange={(e) => setPetty('spent_for_custom', e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setPettyForm((prev) => ({ ...prev, spent_for: '', spent_for_custom: '' }))
+                    }
+                  }}
                 />
-              </div>
-            ) : null}
+              ) : (
+                <select
+                  id="petty_spent_for"
+                  className="ui-select"
+                  required
+                  value={pettyForm.spent_for}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (v === '__new__') {
+                      setPettyForm((prev) => ({ ...prev, spent_for: '__new__', spent_for_custom: '' }))
+                    } else {
+                      setPetty('spent_for', v)
+                    }
+                  }}
+                >
+                  <option value="">Select</option>
+                  {spentForOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                  <option value="__new__">Add new…</option>
+                </select>
+              )}
+            </div>
             <div className="ui-field">
               <label htmlFor="petty_reason">Reason</label>
               <input
@@ -547,6 +593,47 @@ export default function BillingPage() {
                 value={pettyForm.reason}
                 onChange={(e) => setPetty('reason', e.target.value)}
               />
+            </div>
+            <div className="ui-field">
+              <label htmlFor="petty_received_by">Received by</label>
+              {pettyForm.received_by === '__new__' ? (
+                <input
+                  id="petty_received_by"
+                  className="ui-input"
+                  required
+                  autoFocus
+                  value={pettyForm.received_by_custom}
+                  onChange={(e) => setPetty('received_by_custom', e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setPettyForm((prev) => ({ ...prev, received_by: '', received_by_custom: '' }))
+                    }
+                  }}
+                />
+              ) : (
+                <select
+                  id="petty_received_by"
+                  className="ui-select"
+                  required
+                  value={pettyForm.received_by}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    if (v === '__new__') {
+                      setPettyForm((prev) => ({ ...prev, received_by: '__new__', received_by_custom: '' }))
+                    } else {
+                      setPetty('received_by', v)
+                    }
+                  }}
+                >
+                  <option value="">Select</option>
+                  {receivedByOptions.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                  <option value="__new__">Add new…</option>
+                </select>
+              )}
             </div>
             <div className="ui-field">
               <label htmlFor="petty_date">Date</label>
@@ -657,10 +744,10 @@ export default function BillingPage() {
                   <thead>
                     <tr>
                       <th>Code</th>
-                      <th>Item</th>
                       <th>Amount</th>
                       <th>Spent for</th>
                       <th>Reason</th>
+                      <th>Received by</th>
                       <th>Entered by</th>
                       <th>Date</th>
                     </tr>
@@ -669,10 +756,10 @@ export default function BillingPage() {
                     {pettyRows.map((row) => (
                       <tr key={row.id}>
                         <td>{row.expense_code}</td>
-                        <td>{row.title}</td>
                         <td>{formatPkr(row.amount)}</td>
                         <td>{row.spent_for}</td>
                         <td>{row.reason}</td>
+                        <td>{row.received_by || '—'}</td>
                         <td>{row.entered_by || '—'}</td>
                         <td>{row.expense_date}</td>
                       </tr>

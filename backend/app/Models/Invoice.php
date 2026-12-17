@@ -15,6 +15,7 @@ class Invoice extends Model
         'fee_package_id',
         'fee_plan_id',
         'plan_extension_id',
+        'opd_slip_id',
         'package_name',
         'program_days',
         'amount',
@@ -28,6 +29,8 @@ class Invoice extends Model
         'issued_at',
         'due_date',
         'notes',
+        'guest_name',
+        'guest_phone',
         'created_by',
     ];
 
@@ -70,6 +73,11 @@ class Invoice extends Model
     public function planExtension(): BelongsTo
     {
         return $this->belongsTo(PlanExtension::class);
+    }
+
+    public function opdSlip(): BelongsTo
+    {
+        return $this->belongsTo(OpdSlip::class);
     }
 
     public function payments(): HasMany

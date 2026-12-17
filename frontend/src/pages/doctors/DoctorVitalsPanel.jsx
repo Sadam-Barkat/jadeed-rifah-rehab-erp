@@ -229,7 +229,7 @@ export default function DoctorVitalsPanel({ focusNoteId = '' }) {
       ) : notes.length === 0 ? (
         <p className="panel-copy">{emptyCopy}</p>
       ) : (
-        <div className="scroll-panel entity-card-grid">
+        <div className="entity-card-scroll"><div className="entity-card-grid">
           {notes.map((note) => (
             <button
               key={note.id}
@@ -260,7 +260,7 @@ export default function DoctorVitalsPanel({ focusNoteId = '' }) {
               </dl>
             </button>
           ))}
-        </div>
+        </div></div>
       )}
 
       <Modal

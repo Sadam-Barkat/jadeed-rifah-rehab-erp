@@ -13,6 +13,11 @@ export default function PaymentApprovalPage() {
   const navigate = useNavigate()
   const { user } = useAuth()
   const isAdmin = user?.role_slug === 'admin'
+  const isFinance = user?.role_slug === 'finance'
+  const isDoctor =
+    user?.role_slug === 'consultant-psychiatrist' ||
+    user?.role_slug === 'medical-officer' ||
+    user?.role_slug === 'doctor'
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [payment, setPayment] = useState(null)
@@ -108,7 +113,16 @@ export default function PaymentApprovalPage() {
     return (
       <div className="page">
         <p className="panel-copy">Payment not found.</p>
-        <Link className="ui-btn ui-btn-back ui-btn-md" to={isAdmin ? '/app/admin/finance' : '/app/billing?tab=fees&fees=pending'}>
+        <Link
+          className="ui-btn ui-btn-back ui-btn-md"
+          to={
+            isDoctor
+              ? '/app/doctors?tab=opd-slip'
+              : isAdmin
+                ? '/app/admin/finance'
+                : '/app/billing?tab=fees&fees=pending'
+          }
+        >
           Back
         </Link>
       </div>
@@ -119,13 +133,30 @@ export default function PaymentApprovalPage() {
   const pendingBatch = batch.filter((row) => row.approval_status === 'pending')
   const pending = payment.approval_status === 'pending' || pendingBatch.length > 0
   const batchTotal = batch.reduce((s, row) => s + Number(row.amount || 0), 0)
-  const backTo = isAdmin ? '/app/admin/finance' : '/app/billing?tab=fees&fees=pending'
+  const isOpd = Boolean(payment.is_opd || payment.invoice?.opd_slip_id)
+  const backTo = isDoctor
+    ? '/app/doctors?tab=opd-slip'
+    : isAdmin
+      ? isOpd
+        ? '/app/admin/opd-slip'
+        : '/app/admin/finance'
+      : isFinance
+        ? isOpd
+          ? '/app/billing?tab=opd'
+          : '/app/billing?tab=fees&fees=pending'
+        : '/app/billing?tab=fees&fees=pending'
+  const patientName =
+    payment.patient?.full_name || payment.invoice?.guest_name || '—'
+  const patientCode =
+    payment.patient?.patient_code || (isOpd ? 'OPD' : '—')
+  const patientPhone =
+    payment.patient?.phone || payment.invoice?.guest_phone || '—'
 
   return (
     <div className="page">
       <div className="page-header">
         <div>
-          <p className="eyebrow">Fee approval</p>
+          <p className="eyebrow">{isOpd ? 'OPD payment' : 'Fee approval'}</p>
           <h2>{payment.payment_code}</h2>
         </div>
         <div className="page-actions">
@@ -164,12 +195,12 @@ export default function PaymentApprovalPage() {
           <div>
             <span>Patient</span>
             <strong>
-              {payment.patient?.patient_code} · {payment.patient?.full_name}
+              {patientCode} · {patientName}
             </strong>
           </div>
           <div>
             <span>Phone</span>
-            <strong>{payment.patient?.phone || '—'}</strong>
+            <strong>{patientPhone}</strong>
           </div>
           <div>
             <span>Invoice</span>

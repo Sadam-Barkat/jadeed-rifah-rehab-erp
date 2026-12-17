@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import DoctorVitalsPanel from './DoctorVitalsPanel'
+import OpdSlipPanel from '../reception/OpdSlipPanel'
 import { api } from '../../lib/api'
 import { printReportTable } from '../../lib/printReport'
 import { isWithinUploadLimit, uploadTooLargeMessage } from '../../lib/uploadLimits'
@@ -107,7 +108,9 @@ export default function DoctorsPage() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const requestedTab = searchParams.get('tab') || 'vitals'
-  const activeTab = ['vitals', 'prescribe', 'rounds'].includes(requestedTab) ? requestedTab : 'vitals'
+  const activeTab = ['vitals', 'prescribe', 'rounds', 'opd-slip'].includes(requestedTab)
+    ? requestedTab
+    : 'vitals'
   const preselectAdmissionId = searchParams.get('admission_id') || ''
   const preselectTrack = searchParams.get('track') || ''
 
@@ -465,6 +468,14 @@ export default function DoctorsPage() {
           </div>
         </div>
         <DoctorVitalsPanel focusNoteId={searchParams.get('note') || ''} />
+      </div>
+    )
+  }
+
+  if (activeTab === 'opd-slip') {
+    return (
+      <div className="page">
+        <OpdSlipPanel mode="doctor" />
       </div>
     )
   }

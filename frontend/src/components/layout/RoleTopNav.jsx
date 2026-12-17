@@ -19,13 +19,16 @@ const MONTHLY_REPORT_TAB = {
 
 const FINANCE_TABS = [
   { to: '/app/billing?tab=fees', label: 'Fees & payments', match: 'fees' },
+  { to: '/app/billing?tab=opd', label: 'OPD slips', match: 'opd' },
   { to: '/app/billing?tab=petty', label: 'Petty expenses', match: 'petty' },
   { to: '/app/billing?tab=bills', label: 'Facility bills', match: 'bills' },
+  { to: '/app/billing?tab=owner', label: 'Owner draws', match: 'owner' },
   MONTHLY_REPORT_TAB,
 ]
 
 const RECEPTION_TABS = [
   { to: '/app/reception?tab=register', label: 'Register', match: 'register' },
+  { to: '/app/reception?tab=opd-slip', label: 'OPD slip', match: 'opd-slip' },
   { to: '/app/reception?tab=pending', label: 'Pending', match: 'pending' },
   { to: '/app/reception?tab=assign', label: 'Assign bed', match: 'assign' },
   { to: '/app/reception?tab=admitted', label: 'Admitted', match: 'admitted' },
@@ -35,6 +38,7 @@ const RECEPTION_TABS = [
 const GATE_TABS = [
   { to: '/app/visitors?tab=attendance', label: 'Staff Attendance', match: 'attendance' },
   { to: '/app/visitors?tab=visitors', label: 'Visitors', match: 'visitors' },
+  { to: '/app/visitors?tab=gate-pass', label: 'Gate pass', match: 'gate-pass' },
   MONTHLY_REPORT_TAB,
 ]
 
@@ -46,10 +50,11 @@ const INVENTORY_TABS = [
   MONTHLY_REPORT_TAB,
 ]
 
-/** Cook: kitchen add + use only — not full inventory tabs. */
+/** Cook: use, request, and stock levels for kitchen / fuel items. */
 const COOK_TABS = [
-  { to: '/app/inventory?tab=use', label: 'Use kitchen', match: 'use' },
-  { to: '/app/inventory?tab=receive', label: 'Request kitchen', match: 'receive' },
+  { to: '/app/inventory?tab=use', label: 'Use stock', match: 'use' },
+  { to: '/app/inventory?tab=receive', label: 'Request stock', match: 'receive' },
+  { to: '/app/inventory?tab=levels', label: 'Stock Levels', match: 'levels' },
   MONTHLY_REPORT_TAB,
 ]
 
@@ -81,6 +86,7 @@ const DOCTOR_TABS = [
   { to: '/app/doctors?tab=vitals', label: 'Vitals', match: 'vitals' },
   { to: '/app/doctors?tab=prescribe', label: 'Prescribe', match: 'prescribe' },
   { to: '/app/doctors?tab=rounds', label: 'Rounds', match: 'rounds' },
+  { to: '/app/doctors?tab=opd-slip', label: 'OPD slip', match: 'opd-slip' },
 ]
 
 /** CP / MO — request discharge (Admin confirms). */
@@ -208,7 +214,7 @@ export default function RoleTopNav({ onLogoutClick }) {
         <div className="role-nav-brand">
           <img
             className="brand-logo role-nav-logo"
-            src="/brand/jadeed-logo.png?v=7"
+            src="/brand/jadeed-logo.png?v=8"
             alt="Jadeed Rifah"
           />
           <div className="role-nav-brand-text">

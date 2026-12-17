@@ -279,14 +279,32 @@ class NotificationController extends Controller
             return '/app/fee-plans/'.$feePlanId;
         }
 
+        $link = trim((string) $link);
+        $opdSlipId = (int) ($meta['opd_slip_id'] ?? 0);
         $paymentId = (int) ($meta['payment_id'] ?? 0);
+
+        // OPD payment received → payment detail (proof) page for admin + doctor.
+        if ($opdSlipId > 0 && $paymentId > 0) {
+            return '/app/payments/'.$paymentId;
+        }
+        if (
+            $opdSlipId > 0
+            || str_contains($link, 'opd-slip')
+            || str_contains($link, 'tab=opd')
+        ) {
+            return $link !== '' ? $link : (
+                $opdSlipId > 0
+                    ? '/app/doctors?tab=opd-slip&slip_id='.$opdSlipId
+                    : null
+            );
+        }
+
         if ($paymentId > 0) {
             return '/app/payments/'.$paymentId;
         }
 
         $admissionId = (int) ($meta['admission_id'] ?? 0);
         $patientId = (int) ($meta['patient_id'] ?? 0);
-        $link = trim((string) $link);
 
         // Fee clearance for discharge (Finance)
         if (str_contains($link, '/fee-clearance/')) {

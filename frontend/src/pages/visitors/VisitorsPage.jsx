@@ -8,6 +8,7 @@ import Button from '../../components/ui/Button'
 import ImageCaptureField from '../../components/ui/ImageCaptureField'
 import Modal from '../../components/ui/Modal'
 import { SkeletonCards } from '../../components/ui/Skeleton'
+import GatePassPanel from '../gate/GatePassPanel'
 import '../pages.css'
 
 const emptyForm = {
@@ -20,7 +21,7 @@ const emptyForm = {
   phone: '',
 }
 
-const VALID_TABS = new Set(['attendance', 'visitors'])
+const VALID_TABS = new Set(['attendance', 'visitors', 'gate-pass'])
 
 function digitsOnly(value) {
   return String(value || '').replace(/\D/g, '')
@@ -98,6 +99,10 @@ export default function VisitorsPage() {
   }
 
   async function load() {
+    if (tab === 'gate-pass') {
+      setLoading(false)
+      return
+    }
     setLoading(true)
     try {
       if (tab === 'attendance') {
@@ -317,11 +322,22 @@ export default function VisitorsPage() {
             >
               Visitors
             </button>
+            <button
+              type="button"
+              role="tab"
+              className={`page-tab ${tab === 'gate-pass' ? 'is-active' : ''}`}
+              aria-selected={tab === 'gate-pass'}
+              onClick={() => setTab('gate-pass')}
+            >
+              Gate pass
+            </button>
           </div>
         </>
       ) : null}
 
-      {loading ? (
+      {tab === 'gate-pass' ? (
+        <GatePassPanel mode={isGate ? 'gatekeeper' : 'admin'} />
+      ) : loading ? (
         <SkeletonCards count={3} />
       ) : tab === 'attendance' ? (
         <>

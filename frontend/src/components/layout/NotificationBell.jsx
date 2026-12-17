@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom'
 import { Bell, Mail, MailOpen } from 'lucide-react'
 import { toast } from 'sonner'
 import { api } from '../../lib/api'
+import { useAuth } from '../../context/AuthContext'
+import { isClinicalDoctor } from '../../lib/clinicalDoctors'
 import './layout.css'
 
 /** Absolute Pakistan-friendly datetime, e.g. "18 Nov, 02:57 pm" */
@@ -29,6 +31,7 @@ function SenderAvatar({ sender }) {
 
 export default function NotificationBell() {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const rootRef = useRef(null)
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(false)
@@ -122,10 +125,48 @@ export default function NotificationBell() {
       }
       return String(item?.link || '/app/billing?tab=fees&fees=extend')
     }
+    const opdSlipId = Number(item?.meta?.opd_slip_id || 0)
+    const opdLink = String(item?.link || '')
+    const title = String(item?.title || '')
+    const isOpdNotif =
+      opdSlipId > 0 ||
+      type.startsWith('opd_slip.') ||
+      opdLink.includes('opd-slip') ||
+      opdLink.includes('tab=opd') ||
+      /opd/i.test(title)
     const paymentId = Number(item?.meta?.payment_id || 0)
+    if (isOpdNotif) {
+      const role = String(user?.role_slug || '')
+      const q = opdSlipId > 0 ? `slip_id=${opdSlipId}` : ''
+      // Paid OPD → payment detail page (proof + amount), same as admin.
+      if (type === 'opd_slip.paid' && paymentId > 0) {
+        return `/app/payments/${paymentId}`
+      }
+      if (isClinicalDoctor(user) || isClinicalDoctor(role)) {
+        return q ? `/app/doctors?tab=opd-slip&${q}` : '/app/doctors?tab=opd-slip'
+      }
+      if (role === 'finance') return q ? `/app/billing?tab=opd&${q}` : '/app/billing?tab=opd'
+      if (
+        opdLink.startsWith('/app/') &&
+        !opdLink.includes('/admin/opd-slip') &&
+        !opdLink.includes('/payments/')
+      ) {
+        return opdLink
+      }
+      return q ? `/app/admin/opd-slip?${q}` : '/app/admin/opd-slip'
+    }
     if (paymentId > 0) return `/app/payments/${paymentId}`
     const stockRequestId = Number(item?.meta?.stock_request_id || 0)
     if (stockRequestId > 0) return `/app/stock-requests/${stockRequestId}`
+    const gatePassId = Number(item?.meta?.gate_pass_id || 0)
+    const gateLink = String(item?.link || '')
+    if (gatePassId > 0 || type === 'gate_pass.pending' || type === 'gate_pass.completed' || gateLink.includes('gate-pass')) {
+      if (gateLink.includes('/admin/gate-pass')) {
+        return gatePassId > 0 ? `/app/admin/gate-pass?pass_id=${gatePassId}` : gateLink
+      }
+      if (gatePassId > 0) return `/app/visitors?tab=gate-pass&pass_id=${gatePassId}`
+      return gateLink || '/app/visitors?tab=gate-pass'
+    }
     const patientId = Number(item?.meta?.patient_id || 0)
     const admissionId = Number(item?.meta?.admission_id || 0)
     const link = String(item?.link || '').trim()

@@ -143,7 +143,7 @@ export default function PatientsPage({ embedded = false }) {
       ) : rows.length === 0 ? (
         <p className="panel-copy">No patients found.</p>
       ) : (
-        <div className="scroll-panel entity-card-grid">
+        <div className="entity-card-scroll"><div className="entity-card-grid">
           {rows.map((row) => (
             <article key={row.id} className="entity-card">
               <div className="entity-card-top">
@@ -182,7 +182,7 @@ export default function PatientsPage({ embedded = false }) {
               </div>
             </article>
           ))}
-        </div>
+        </div></div>
       )}
 
       <Pagination

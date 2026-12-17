@@ -12,6 +12,9 @@ class InventoryItem extends Model
 
     public const CATEGORIES = [
         'kitchen',
+        'gas',
+        'petrol',
+        'lakri',
         'beds',
         'security',
         'furniture',
@@ -25,8 +28,19 @@ class InventoryItem extends Model
         'other',
     ];
 
+    /** Cook-managed stock (food + fuel / firewood). */
+    public const COOK_CATEGORIES = [
+        'kitchen',
+        'gas',
+        'petrol',
+        'lakri',
+    ];
+
     public const CATEGORY_LABELS = [
         'kitchen' => 'Kitchen',
+        'gas' => 'Gas',
+        'petrol' => 'Petrol',
+        'lakri' => 'Lakri',
         'beds' => 'Beds',
         'security' => 'Security / cameras',
         'furniture' => 'Furniture',
@@ -39,6 +53,11 @@ class InventoryItem extends Model
         'general' => 'General',
         'other' => 'Other',
     ];
+
+    public static function isCookCategory(?string $category): bool
+    {
+        return in_array(self::normalizeCategory($category), self::COOK_CATEGORIES, true);
+    }
 
     protected $fillable = [
         'item_code',

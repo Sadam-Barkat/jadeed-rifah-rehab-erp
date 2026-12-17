@@ -129,7 +129,7 @@ export default function StaffDetailPage() {
       <div className="staff-cert" id="staff-print">
         <div className="staff-cert-inner">
           <header className="staff-cert-head">
-            <img className="staff-cert-logo" src="/brand/jadeed-logo.png?v=7" alt="" />
+            <img className="staff-cert-logo" src="/brand/jadeed-logo.png?v=8" alt="" />
             <p className="staff-cert-org">Jadeed Rifah Rehab &amp; Care Center</p>
           </header>
 

@@ -122,8 +122,8 @@ html[data-theme='dark'] .app-shell {
 .brand-logo {
   width: 52px;
   height: 52px;
-  border-radius: 10px;
-  object-fit: contain;
+  border-radius: 50%;
+  object-fit: cover;
   object-position: center;
   background: transparent;
   flex-shrink: 0;
@@ -133,7 +133,7 @@ html[data-theme='dark'] .app-shell {
 .brand-logo.large {
   width: 140px;
   height: 140px;
-  border-radius: 16px;
+  border-radius: 50%;
 }
 
 .app-main {

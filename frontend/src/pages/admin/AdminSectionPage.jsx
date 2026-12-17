@@ -4,17 +4,19 @@ import { toast } from 'sonner'
 import { api } from '../../lib/api'
 import DashboardView from '../../components/dashboard/DashboardView'
 import { defaultRange } from '../../components/dashboard/DateRangeFilter'
+import OwnerDrawsPanel from '../billing/OwnerDrawsPanel'
 import '../pages.css'
 
 const STAFF_SECTIONS = new Set(['pharmacy', 'inventory', 'inventory-petty', 'inventory-bills'])
 const PRINT_SECTIONS = new Set(['pharmacy', 'inventory', 'inventory-petty', 'inventory-bills', 'canteen', 'visitors'])
-const FINANCE_TABS = new Set(['overview', 'petty', 'bills', 'canteen'])
+const FINANCE_TABS = new Set(['overview', 'petty', 'bills', 'canteen', 'owner'])
 
 function sectionForTab(section, financeTab) {
   if (section !== 'finance') return section
   if (financeTab === 'petty') return 'inventory-petty'
   if (financeTab === 'bills') return 'inventory-bills'
   if (financeTab === 'canteen') return 'canteen'
+  if (financeTab === 'owner') return 'owner-draws'
   return 'finance'
 }
 
@@ -103,11 +105,16 @@ export default function AdminSectionPage({ section, fallbackTitle }) {
   // Entering any admin section/tab always starts from current month default —
   // never leak a Reset/"all" filter from a previous tab into the next one.
   useEffect(() => {
+    if (section === 'finance' && financeTab === 'owner') {
+      setLoading(false)
+      setData(null)
+      return
+    }
     const next = defaultRange()
     setFilter(next)
     setData(null)
     load(next, activeSection)
-  }, [filterKey, activeSection, load])
+  }, [filterKey, activeSection, load, section, financeTab])
 
   const tabTitle =
     financeTab === 'petty'
@@ -116,7 +123,9 @@ export default function AdminSectionPage({ section, fallbackTitle }) {
         ? 'Facility bills'
         : financeTab === 'canteen'
           ? 'Canteen'
-          : fallbackTitle
+          : financeTab === 'owner'
+            ? 'Owner draws'
+            : fallbackTitle
 
   return (
     <>
@@ -158,34 +167,55 @@ export default function AdminSectionPage({ section, fallbackTitle }) {
           >
             Canteen
           </button>
+          <button
+            type="button"
+            role="tab"
+            className={`page-tab ${financeTab === 'owner' ? 'is-active' : ''}`}
+            aria-selected={financeTab === 'owner'}
+            onClick={() => setFinanceTab('owner')}
+          >
+            Owner draws
+          </button>
         </div>
       ) : null}
 
-      <DashboardView
-        key={filterKey}
-        eyebrow="Admin Dashboard"
-        title={data?.title || tabTitle}
-        filter={filter}
-        onFilterApply={(next) => {
-          setFilter(next)
-          load(next, activeSection)
-        }}
-        loading={loading}
-        data={data}
-        compact
-        enablePrint={PRINT_SECTIONS.has(activeSection)}
-        showStaffFilter={showStaff}
-        staffOptions={staffOptions}
-        staffLabel={
-          activeSection === 'inventory-petty' || activeSection === 'inventory-bills'
-            ? 'Entered by'
-            : 'Staff'
-        }
-        showSpentForFilter={showSpentFor}
-        spentForOptions={spentForOptions}
-        showBillTypeFilter={showBillType}
-        billTypeOptions={billTypeOptions}
-      />
+      {section === 'finance' && financeTab === 'owner' ? (
+        <div className="page">
+          <div className="page-header no-print">
+            <div>
+              <p className="eyebrow">Admin</p>
+              <h2>Owner draws</h2>
+            </div>
+          </div>
+          <OwnerDrawsPanel />
+        </div>
+      ) : (
+        <DashboardView
+          key={filterKey}
+          eyebrow="Admin Dashboard"
+          title={data?.title || tabTitle}
+          filter={filter}
+          onFilterApply={(next) => {
+            setFilter(next)
+            load(next, activeSection)
+          }}
+          loading={loading}
+          data={data}
+          compact
+          enablePrint={PRINT_SECTIONS.has(activeSection)}
+          showStaffFilter={showStaff}
+          staffOptions={staffOptions}
+          staffLabel={
+            activeSection === 'inventory-petty' || activeSection === 'inventory-bills'
+              ? 'Entered by'
+              : 'Staff'
+          }
+          showSpentForFilter={showSpentFor}
+          spentForOptions={spentForOptions}
+          showBillTypeFilter={showBillType}
+          billTypeOptions={billTypeOptions}
+        />
+      )}
     </>
   )
 }

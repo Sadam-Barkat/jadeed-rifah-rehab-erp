@@ -62,6 +62,7 @@ class PettyExpenseController extends Controller
                     ->orWhere('title', 'like', $like)
                     ->orWhere('spent_for', 'like', $like)
                     ->orWhere('reason', 'like', $like)
+                    ->orWhere('received_by', 'like', $like)
                     ->orWhere('payment_method', 'like', $like)
                     ->orWhere('notes', 'like', $like)
                     ->orWhere('status', 'like', $like)
@@ -114,6 +115,17 @@ class PettyExpenseController extends Controller
             ->values()
             ->all();
 
+        $receivedByOptions = PettyExpense::query()
+            ->where('status', 'posted')
+            ->whereNotNull('received_by')
+            ->where('received_by', '!=', '')
+            ->distinct()
+            ->orderBy('received_by')
+            ->limit(100)
+            ->pluck('received_by')
+            ->values()
+            ->all();
+
         $staff = PettyExpense::query()
             ->with('creator:id,name,staff_code')
             ->whereNotNull('created_by')
@@ -150,6 +162,7 @@ class PettyExpenseController extends Controller
                 'per_page' => $paginator->perPage(),
                 'total' => $paginator->total(),
                 'spent_for_options' => $spentForOptions,
+                'received_by_options' => $receivedByOptions,
                 'staff' => $staff,
                 'available_years' => $availableYears,
             ],
@@ -164,21 +177,24 @@ class PettyExpenseController extends Controller
     {
         $data = $request->validate([
             'expense_date' => ['nullable', 'date'],
-            'title' => ['required', 'string', 'max:150'],
             'amount' => ['required', 'numeric', 'min:0.01'],
             'spent_for' => ['required', 'string', 'max:150'],
             'reason' => ['required', 'string', 'max:255'],
+            'received_by' => ['required', 'string', 'max:150'],
             'payment_method' => ['nullable', Rule::in(['cash', 'bank', 'jazzcash', 'easypaisa', 'other'])],
             'notes' => ['nullable', 'string'],
         ]);
 
+        $reason = trim($data['reason']);
+
         $entry = PettyExpense::query()->create([
             'expense_code' => $this->nextCode(),
             'expense_date' => $data['expense_date'] ?? now()->toDateString(),
-            'title' => trim($data['title']),
+            'title' => $reason,
             'amount' => $data['amount'],
             'spent_for' => trim($data['spent_for']),
-            'reason' => trim($data['reason']),
+            'reason' => $reason,
+            'received_by' => trim($data['received_by']),
             'payment_method' => $data['payment_method'] ?? 'cash',
             'notes' => $data['notes'] ?? null,
             'status' => 'posted',
@@ -238,6 +254,7 @@ class PettyExpenseController extends Controller
             'amount' => $entry->amount,
             'spent_for' => $entry->spent_for,
             'reason' => $entry->reason,
+            'received_by' => $entry->received_by,
             'payment_method' => $entry->payment_method,
             'notes' => $entry->notes,
             'status' => $entry->status,

@@ -468,9 +468,15 @@ class StockRequestController extends Controller
             }
 
             if (in_array($stockRequest->department, ['inventory', 'kitchen'], true)) {
-                $category = $stockRequest->department === 'kitchen'
-                    ? 'kitchen'
-                    : ($line->category ?: 'general');
+                $lineCategory = InventoryItem::normalizeCategory($line->category ?: '');
+                if ($stockRequest->department === 'kitchen') {
+                    $category = InventoryItem::isCookCategory($lineCategory) ? $lineCategory : 'kitchen';
+                } else {
+                    $category = $lineCategory !== '' ? $lineCategory : 'general';
+                    if (InventoryItem::isCookCategory($category)) {
+                        $category = 'general';
+                    }
+                }
 
                 if ($line->inventory_item_id) {
                     $item = InventoryItem::query()->lockForUpdate()->findOrFail($line->inventory_item_id);
@@ -676,10 +682,10 @@ class StockRequestController extends Controller
         if (in_array($department, ['inventory', 'kitchen'], true)) {
             $query = InventoryItem::query()->where('status', 'active');
             if ($department === 'kitchen') {
-                $query->where('category', 'kitchen');
+                $query->whereIn('category', InventoryItem::COOK_CATEGORIES);
             } else {
                 $query->where(function ($q) {
-                    $q->whereNull('category')->orWhere('category', '!=', 'kitchen');
+                    $q->whereNull('category')->orWhereNotIn('category', InventoryItem::COOK_CATEGORIES);
                 });
             }
 

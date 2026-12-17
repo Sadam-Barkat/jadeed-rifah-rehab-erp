@@ -18,8 +18,8 @@ Logout after each role, then login the next. Same passwords as seeded.
 | 8 | Dispenser | `dispenser@jadeed.local` | `Dispenser@123` | Prescriptions · Receive Stock · Stock Levels |
 | 9 | Inventory Manager | `inventory@jadeed.local` | `Inventory@123` | Use / Receive / Levels / Discard |
 | 10 | Cook | `cook@jadeed.local` | `Cook@123` | Kitchen stock + use log |
-| 11 | Clinical Psychologist / Manager | `psychologist@jadeed.local` | `Psychologist@123` | Log session → Upcoming → Completed |
-| 12 | Maulana / Islamic Scholar | `maulana@jadeed.local` | `Maulana@123` | Same spiritual session flow |
+| 11 | Clinical Psychologist | `psychologist@jadeed.local` | `Psychologist@123` | Log session → Upcoming → Completed |
+| 12 | Maulana | `maulana@jadeed.local` | `Maulana@123` | Same spiritual session flow |
 
 **No app login (attendance-only):** Security Guard · Cleaner — create under Admin → Management → Staff. Gate marks attendance by code; Cleaner stock use is logged by Inventory Manager.
 
@@ -58,8 +58,8 @@ Demo data: ~10 rows per major list. Extra staff: Admin → Management only (no s
 8. Dispenser — Prescriptions · Receive Stock · Stock Levels. Fulfill page: category + form tabs, instant low/out-of-stock warnings (red lines + available qty). Receive Stock notifies Admin/Owner with a dedicated medicine receipt page (not a tab). Doctor prescribe also warns on low/out stock when matching stock.
 9. Inventory Manager — top navbar: Use Stock · Receive Stock · Stock Levels · Discard. Use Stock is daily consumption; Receive Stock adds purchases/new items; Stock Levels shows low/out stock; Discard removes beds/furniture/equipment (occupied beds blocked).
 10. Cook — kitchen stock page (no extra navbar tabs). Each use is recorded under the signed-in cook. Below the form, a kitchen use log shows all cooks’ entries with search, Year/Month/Date filters, cook filter, and print (no delete).
-11. Clinical Psychologist / Manager — one page (no navbar tabs): **Log new session** → **Upcoming** (click to expand patients, **Mark done**) → **Completed** history with search/Year/Month/Date/print. Group/Family = multi-patient.
-12. Maulana / Islamic Scholar — same one-page flow for spiritual guidance.
+11. Clinical Psychologist — one page (no navbar tabs): **Log new session** → **Upcoming** (click to expand patients, **Mark done**) → **Completed** history with search/Year/Month/Date/print. Group/Family = multi-patient.
+12. Maulana — same one-page flow for spiritual guidance.
 
 Medicines are **not** in Inventory. Receive Stock lets staff select an existing item or add a new item, then record quantity, per-unit cost, bill / receipt, and supplier. The signed-in staff member is recorded automatically and shown in Admin reports. Admin receives a notification for each stock receipt; opening it shows the receipt details and bill.
 Inventory **Beds** / durable items: discard from the Discard tab (stock −1 for a selected bed). Occupied beds cannot be discarded until patient discharge.

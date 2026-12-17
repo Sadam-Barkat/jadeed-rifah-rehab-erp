@@ -252,16 +252,24 @@ function DetailModal({ open, detail, onClose }) {
                         <td>{group.item_count}</td>
                         <td>{group.total_qty}</td>
                         <td>
-                          <span className={`badge ${statusClass(group.status) || (low ? 'badge-warn' : 'badge-ok')}`}>
-                            {group.status || (low ? 'Low stock' : 'OK')}
-                          </span>
+                          {group.status ? (
+                            (statusClass(group.status) || low) ? (
+                              <span className={`badge ${statusClass(group.status) || (low ? 'badge-warn' : 'badge-ok')}`}>
+                                {group.status || (low ? 'Low stock' : 'OK')}
+                              </span>
+                            ) : (
+                              group.status
+                            )
+                          ) : (
+                            '—'
+                          )}
                         </td>
                       </tr>
                       {open ? (
                         <tr className="stock-level-expand">
                           <td colSpan={groupColumns.length + 1}>
                             {(group.rows || []).length === 0 ? (
-                              <p className="panel-copy">No medicines in this category.</p>
+                              <p className="panel-copy">{detail?.empty_group_message || 'No items in this category.'}</p>
                             ) : (
                               <table className="data-table stock-level-inner" style={{ minWidth: 0 }}>
                                 <thead>

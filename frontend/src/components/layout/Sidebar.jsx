@@ -41,6 +41,9 @@ const NAV_ICONS = {
   'admin-fee-plans': Receipt,
   'admin-salary': Wallet,
   'admin-visitors': DoorOpen,
+  'admin-gate-pass': DoorOpen,
+  'admin-patient-costs': Calculator,
+  'admin-opd-slip': ClipboardList,
   'admin-staff': UsersRound,
   'admin-staff-activity': ClipboardList,
   users: Briefcase,
@@ -116,7 +119,7 @@ export default function Sidebar({ open, collapsed, onNavigate, onToggleCollapse 
       <div className="sidebar-brand">
         <img
           className="brand-logo"
-          src="/brand/jadeed-logo.png?v=7"
+          src="/brand/jadeed-logo.png?v=8"
           alt="Jadeed Rifah Rehab & Care Center"
         />
         <div className="sidebar-brand-text">

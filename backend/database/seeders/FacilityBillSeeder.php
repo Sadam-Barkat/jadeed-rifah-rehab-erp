@@ -10,22 +10,24 @@ class FacilityBillSeeder extends Seeder
 {
     public function run(): void
     {
-        $user = User::query()->where('email', 'finance@jadeed.local')->first();
+        $user = User::query()->where('email', 'finance@jadeed.local')->first()
+            ?? User::query()->where('email', 'admin@jadeed.local')->first()
+            ?? User::query()->orderBy('id')->first();
         if (! $user) {
             return;
         }
 
         $rows = [
             ['electricity', 18500, 'LESCO'],
-            ['gas', 9200, 'Sui Gas'],
             ['water', 2500, 'WASA'],
+            ['wasa', 3200, 'WASA bill'],
             ['internet', 4500, 'Fiber'],
             ['rent', 75000, 'Landlord'],
+            ['sim_package', 1500, 'Jazz'],
+            ['dhobhi', 8000, 'Laundry'],
+            ['barber', 4500, 'Barber'],
             ['electricity', 17200, 'LESCO'],
-            ['gas', 8800, 'Sui Gas'],
-            ['water', 2400, 'WASA'],
-            ['internet', 4500, 'Fiber'],
-            ['other', 6500, 'Generator fuel'],
+            ['other', 6500, 'Misc facility'],
         ];
 
         $year = now()->format('Y');
@@ -34,7 +36,7 @@ class FacilityBillSeeder extends Seeder
             FacilityBill::query()->updateOrCreate(
                 ['bill_code' => $code],
                 [
-                    'bill_date' => now()->subDays(20 - $i)->toDateString(),
+                    'bill_date' => now()->subDays(max(1, 18 - $i))->toDateString(),
                     'bill_type' => $type,
                     'amount' => $amount,
                     'payment_method' => 'bank',

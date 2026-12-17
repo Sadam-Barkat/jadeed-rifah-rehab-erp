@@ -14,6 +14,7 @@ class PettyExpense extends Model
         'amount',
         'spent_for',
         'reason',
+        'received_by',
         'payment_method',
         'notes',
         'status',

@@ -20,7 +20,10 @@ use App\Models\NursingNote;
 use App\Models\Patient;
 use App\Models\Payment;
 use App\Models\FacilityBill;
+use App\Models\OpdSlip;
+use App\Models\OwnerDraw;
 use App\Models\PettyExpense;
+use App\Models\SalarySlip;
 use App\Models\StaffAttendance;
 use App\Models\User;
 use App\Models\VisitorLog;
@@ -1320,46 +1323,16 @@ class ReportController extends Controller
 
     private function adminFinanceSection(Carbon $from, Carbon $to): array
     {
-        $collection = (float) Payment::query()->whereBetween('paid_at', [$from, $to])->sum('amount');
         $paymentCount = Payment::query()->whereBetween('paid_at', [$from, $to])->count();
         $outstanding = (float) Invoice::query()->whereIn('status', ['unpaid', 'partial'])->sum('balance');
         $open = Invoice::query()->whereIn('status', ['unpaid', 'partial'])->count();
 
-        // Hospital spending (patient fee is income; hospital runs pharmacy/inventory/petty).
-        $pharmacyExpense = (float) MedicineMovement::query()
-            ->where('type', 'in')
-            ->whereBetween('moved_at', [$from, $to])
-            ->selectRaw('COALESCE(SUM(quantity * COALESCE(unit_cost, 0)), 0) as total')
-            ->value('total');
-
-        $inventoryExpense = (float) InventoryMovement::query()
-            ->where('inventory_movements.type', 'in')
-            ->whereBetween('inventory_movements.moved_at', [$from, $to])
-            ->leftJoin('inventory_items', 'inventory_items.id', '=', 'inventory_movements.inventory_item_id')
-            ->selectRaw('COALESCE(SUM(inventory_movements.quantity * COALESCE(inventory_movements.unit_cost, inventory_items.unit_cost, 0)), 0) as total')
-            ->value('total');
-
-        $pettyExpense = (float) PettyExpense::query()
-            ->where('status', 'posted')
-            ->whereBetween('expense_date', [$from->toDateString(), $to->toDateString()])
-            ->sum('amount');
-
-        $facilityExpense = (float) FacilityBill::query()
-            ->where('status', 'posted')
-            ->whereBetween('bill_date', [$from->toDateString(), $to->toDateString()])
-            ->sum('amount');
-
-        $canteen = $this->canteenPeriodTotals($from, $to);
-        $pharmacyExpense = round($pharmacyExpense, 2);
-        $inventoryExpense = round($inventoryExpense, 2);
-        $pettyExpense = round($pettyExpense, 2);
-        $facilityExpense = round($facilityExpense, 2);
-        $canteenStockCost = $canteen['stock_cost'];
-        $canteenSales = $canteen['sales'];
-        $canteenProfit = $canteen['profit'];
-        $expense = round($pharmacyExpense + $inventoryExpense + $pettyExpense + $facilityExpense + $canteenStockCost, 2);
-        $income = round($collection + $canteenSales, 2);
-        $profit = round($income - $expense, 2);
+        $pl = $this->periodProfitBreakdown($from, $to, false);
+        $collection = $pl['collection'];
+        $ownerDraws = $pl['owner_draws'];
+        $expense = $pl['expense'];
+        $profit = $pl['profit'];
+        $afterOwnerDraws = $pl['after_owner_draws'];
 
         $openInvoices = Invoice::query()
             ->with('patient:id,first_name,last_name')
@@ -1393,26 +1366,8 @@ class ReportController extends Controller
             optional($p->paid_at)->toDateString() ?: '—',
         ])->values()->all();
 
-        $expenseBreakdownRows = [
-            ['Pharmacy (medicine stock in)', number_format($pharmacyExpense, 0)],
-            ['Inventory (stock in)', number_format($inventoryExpense, 0)],
-            ['Petty expenses', number_format($pettyExpense, 0)],
-            ['Facility bills', number_format($facilityExpense, 0)],
-            ['Canteen stock cost', number_format($canteenStockCost, 0)],
-        ];
-
-        $profitRows = [
-            ['Collection (fees)', number_format($collection, 0)],
-            ['Canteen sales', number_format($canteenSales, 0)],
-            ['Pharmacy expense', number_format($pharmacyExpense, 0)],
-            ['Inventory expense', number_format($inventoryExpense, 0)],
-            ['Petty expenses', number_format($pettyExpense, 0)],
-            ['Facility bills', number_format($facilityExpense, 0)],
-            ['Canteen stock cost', number_format($canteenStockCost, 0)],
-            ['Canteen profit', number_format($canteenProfit, 0)],
-            ['Total expenses', number_format($expense, 0)],
-            ['Net profit', number_format($profit, 0)],
-        ];
+        $expenseSourcesDetail = $this->expenseSourcesDetail($pl);
+        $netProfitDetail = $this->netProfitDetail($pl);
 
         return [
             'title' => 'Billing & finance overview',
@@ -1452,29 +1407,35 @@ class ReportController extends Controller
                     'label' => 'Expenses',
                     'value' => $expense,
                     'money' => true,
-                    'meta' => 'Ops + facility + canteen',
+                    'meta' => 'Ops + cook + facility + canteen + salaries',
                     'tone' => 'purple',
-                    'detail' => [
-                        'title' => 'Expense sources',
-                        'columns' => ['Source', 'Total PKR'],
-                        'allow_filter' => false,
-                        'search_placeholder' => 'Search',
-                        'rows' => $expenseBreakdownRows,
-                    ],
+                    'detail' => $expenseSourcesDetail,
                 ],
                 [
                     'key' => 'profit',
                     'label' => 'Net profit',
                     'value' => $profit,
                     'money' => true,
-                    'meta' => 'Fees + canteen − expenses',
+                    'meta' => 'Income − expenses (ops)',
                     'tone' => $profit >= 0 ? 'green' : 'red',
+                    'detail' => $netProfitDetail,
+                ],
+                [
+                    'key' => 'after_owner',
+                    'label' => 'After owner draws',
+                    'value' => $afterOwnerDraws,
+                    'money' => true,
+                    'meta' => 'Net profit − owner draws',
+                    'tone' => $afterOwnerDraws >= 0 ? 'green' : 'red',
                     'detail' => [
-                        'title' => 'Net profit',
+                        'title' => 'After owner draws',
                         'columns' => ['Item', 'Amount'],
                         'allow_filter' => false,
-                        'search_placeholder' => 'Search',
-                        'rows' => $profitRows,
+                        'rows' => [
+                            ['Net profit', number_format($profit, 0)],
+                            ['Owner draws', number_format($ownerDraws, 0)],
+                            ['After owner draws', number_format($afterOwnerDraws, 0)],
+                        ],
                     ],
                 ],
             ],
@@ -2025,34 +1986,19 @@ class ReportController extends Controller
     private function financeDashboard(Carbon $from, Carbon $to): array
     {
         $approvedPay = Payment::query()->where('approval_status', 'approved');
-        $collection = (float) (clone $approvedPay)->whereBetween('paid_at', [$from, $to])->sum('amount');
         $payments = (clone $approvedPay)->whereBetween('paid_at', [$from, $to])->count();
         $pendingPayments = Payment::query()->where('approval_status', 'pending')->count();
         $pendingAmount = (float) Payment::query()->where('approval_status', 'pending')->sum('amount');
         $outstanding = (float) Invoice::query()->whereIn('status', ['unpaid', 'partial'])->sum('balance');
         $open = Invoice::query()->whereIn('status', ['unpaid', 'partial'])->count();
-        $pharmacyExpense = round((float) MedicineMovement::query()
-            ->where('type', 'in')
-            ->whereBetween('moved_at', [$from, $to])
-            ->selectRaw('COALESCE(SUM(quantity * COALESCE(unit_cost, 0)), 0) as total')
-            ->value('total'), 2);
-        $inventoryExpense = round((float) InventoryMovement::query()
-            ->where('inventory_movements.type', 'in')
-            ->whereBetween('inventory_movements.moved_at', [$from, $to])
-            ->leftJoin('inventory_items', 'inventory_items.id', '=', 'inventory_movements.inventory_item_id')
-            ->selectRaw('COALESCE(SUM(inventory_movements.quantity * COALESCE(inventory_movements.unit_cost, inventory_items.unit_cost, 0)), 0) as total')
-            ->value('total'), 2);
-        $pettyExpense = round((float) PettyExpense::query()
-            ->where('status', 'posted')
-            ->whereBetween('expense_date', [$from->toDateString(), $to->toDateString()])
-            ->sum('amount'), 2);
-        $facilityExpense = round((float) FacilityBill::query()
-            ->where('status', 'posted')
-            ->whereBetween('bill_date', [$from->toDateString(), $to->toDateString()])
-            ->sum('amount'), 2);
-        $canteen = $this->canteenPeriodTotals($from, $to);
-        $expense = round($pharmacyExpense + $inventoryExpense + $pettyExpense + $facilityExpense + $canteen['stock_cost'], 2);
-        $profit = round(($collection + $canteen['sales']) - $expense, 2);
+        $pl = $this->periodProfitBreakdown($from, $to, true);
+        $collection = $pl['collection'];
+        $ownerDraws = $pl['owner_draws'];
+        $expense = $pl['expense'];
+        $profit = $pl['profit'];
+        $afterOwnerDraws = $pl['after_owner_draws'];
+        $expenseSourcesDetail = $this->expenseSourcesDetail($pl);
+        $netProfitDetail = $this->netProfitDetail($pl);
 
         $invoices = Invoice::query()
             ->with('patient:id,first_name,last_name')
@@ -2093,43 +2039,34 @@ class ReportController extends Controller
                     'label' => 'Expenses',
                     'value' => $expense,
                     'money' => true,
-                    'meta' => 'Ops + facility + canteen',
+                    'meta' => 'Ops + cook + facility + canteen + salaries',
                     'tone' => 'purple',
-                    'detail' => [
-                        'title' => 'Expense sources',
-                        'columns' => ['Source', 'Total PKR'],
-                        'allow_filter' => false,
-                        'rows' => [
-                            ['Pharmacy (medicine stock in)', number_format($pharmacyExpense, 0)],
-                            ['Inventory (stock in)', number_format($inventoryExpense, 0)],
-                            ['Petty expenses', number_format($pettyExpense, 0)],
-                            ['Facility bills', number_format($facilityExpense, 0)],
-                            ['Canteen stock cost', number_format($canteen['stock_cost'], 0)],
-                        ],
-                    ],
+                    'detail' => $expenseSourcesDetail,
                 ],
                 [
                     'key' => 'profit',
                     'label' => 'Net profit',
                     'value' => $profit,
                     'money' => true,
-                    'meta' => 'Fees + canteen − expenses',
+                    'meta' => 'Income − expenses (ops)',
                     'tone' => $profit >= 0 ? 'green' : 'red',
+                    'detail' => $netProfitDetail,
+                ],
+                [
+                    'key' => 'after_owner',
+                    'label' => 'After owner draws',
+                    'value' => $afterOwnerDraws,
+                    'money' => true,
+                    'meta' => 'Net profit − owner draws',
+                    'tone' => $afterOwnerDraws >= 0 ? 'green' : 'red',
                     'detail' => [
-                        'title' => 'Net profit',
+                        'title' => 'After owner draws',
                         'columns' => ['Item', 'Amount'],
                         'allow_filter' => false,
                         'rows' => [
-                            ['Collection', number_format($collection, 0)],
-                            ['Canteen sales', number_format($canteen['sales'], 0)],
-                            ['Pharmacy expense', number_format($pharmacyExpense, 0)],
-                            ['Inventory expense', number_format($inventoryExpense, 0)],
-                            ['Petty expenses', number_format($pettyExpense, 0)],
-                            ['Facility bills', number_format($facilityExpense, 0)],
-                            ['Canteen stock cost', number_format($canteen['stock_cost'], 0)],
-                            ['Canteen profit', number_format($canteen['profit'], 0)],
-                            ['Total expenses', number_format($expense, 0)],
                             ['Net profit', number_format($profit, 0)],
+                            ['Owner draws', number_format($ownerDraws, 0)],
+                            ['After owner draws', number_format($afterOwnerDraws, 0)],
                         ],
                     ],
                 ],
@@ -2475,10 +2412,10 @@ class ReportController extends Controller
         $mapRow = function (PettyExpense $e) {
             return [
                 $e->expense_code,
-                $e->title,
                 number_format((float) $e->amount, 2, '.', ''),
                 $e->spent_for ?: '—',
                 $e->reason ?: '—',
+                $e->received_by ?: '—',
                 $e->creator?->name ?: '—',
                 $e->payment_method ?: '—',
                 optional($e->expense_date)->toDateString() ?: '—',
@@ -2524,9 +2461,9 @@ class ReportController extends Controller
                     'tone' => 'red',
                     'detail' => [
                         'title' => 'Petty expenses',
-                        'columns' => ['Code', 'Item', 'Amount', 'Spent for', 'Reason', 'Entered by', 'Pay', 'Date'],
+                        'columns' => ['Code', 'Amount', 'Spent for', 'Reason', 'Received by', 'Entered by', 'Pay', 'Date'],
                         'allow_filter' => false,
-                        'search_placeholder' => 'Search item / reason',
+                        'search_placeholder' => 'Search reason / received by',
                         'rows' => $detailRows,
                     ],
                 ],
@@ -2546,9 +2483,9 @@ class ReportController extends Controller
                     'tone' => 'blue',
                     'detail' => [
                         'title' => 'Largest petty entries',
-                        'columns' => ['Code', 'Item', 'Amount', 'Spent for', 'Reason', 'Entered by', 'Pay', 'Date'],
+                        'columns' => ['Code', 'Amount', 'Spent for', 'Reason', 'Received by', 'Entered by', 'Pay', 'Date'],
                         'allow_filter' => false,
-                        'search_placeholder' => 'Search item / reason',
+                        'search_placeholder' => 'Search reason / received by',
                         'rows' => $highestRows,
                     ],
                 ],
@@ -3093,6 +3030,14 @@ class ReportController extends Controller
             $to
         );
 
+        $salaries = $this->sumSeries(
+            SalarySlip::query()->where('status', 'paid')->whereNotNull('paid_at'),
+            'paid_at',
+            'net_salary',
+            $from,
+            $to
+        );
+
         $series = [];
         foreach ($collection as $i => $point) {
             $value = (float) ($point['value'] ?? 0)
@@ -3101,7 +3046,8 @@ class ReportController extends Controller
                 - (float) ($inventory[$i]['value'] ?? 0)
                 - (float) ($petty[$i]['value'] ?? 0)
                 - (float) ($facility[$i]['value'] ?? 0)
-                - (float) ($canteenStock[$i]['value'] ?? 0);
+                - (float) ($canteenStock[$i]['value'] ?? 0)
+                - (float) ($salaries[$i]['value'] ?? 0);
 
             $series[] = [
                 'label' => $point['label'],
@@ -3112,7 +3058,343 @@ class ReportController extends Controller
         return $series;
     }
 
-    /** @return array{sales: float, paid: float, payable: float, stock_cost: float, profit: float, sales_count: int} */
+    /**
+     * Shared profit/loss totals for admin finance overview and finance role dashboard.
+     *
+     * @return array{
+     *   collection: float,
+     *   pharmacy_expense: float,
+     *   inventory_expense: float,
+     *   petty_expense: float,
+     *   facility_expense: float,
+     *   salary_expense: float,
+     *   owner_draws: float,
+     *   canteen_sales: float,
+     *   canteen_invested: float,
+     *   canteen_returned: float,
+     *   canteen_profit: float,
+     *   income: float,
+     *   expense: float,
+     *   profit: float,
+     *   after_owner_draws: float
+     * }
+     */
+    private function periodProfitBreakdown(Carbon $from, Carbon $to, bool $approvedPaymentsOnly = false): array
+    {
+        $payQuery = Payment::query();
+        if ($approvedPaymentsOnly) {
+            $payQuery->where('approval_status', 'approved');
+        }
+        $collection = round((float) (clone $payQuery)->whereBetween('paid_at', [$from, $to])->sum('amount'), 2);
+
+        // Hospital 50% of paid OPD fees (doctor 50% leaves via salary expense when paid).
+        $opdHospitalShare = round((float) OpdSlip::query()
+            ->where('status', 'paid')
+            ->whereBetween('paid_at_opd', [$from, $to])
+            ->sum('hospital_share'), 2);
+
+        $pharmacyExpense = round((float) MedicineMovement::query()
+            ->where('type', 'in')
+            ->whereBetween('moved_at', [$from, $to])
+            ->selectRaw('COALESCE(SUM(quantity * COALESCE(unit_cost, 0)), 0) as total')
+            ->value('total'), 2);
+
+        $inventoryBase = InventoryMovement::query()
+            ->where('inventory_movements.type', 'in')
+            ->whereBetween('inventory_movements.moved_at', [$from, $to])
+            ->leftJoin('inventory_items', 'inventory_items.id', '=', 'inventory_movements.inventory_item_id');
+
+        $cookCats = InventoryItem::COOK_CATEGORIES;
+
+        $cookExpense = round((float) (clone $inventoryBase)
+            ->whereIn('inventory_items.category', $cookCats)
+            ->selectRaw('COALESCE(SUM(inventory_movements.quantity * COALESCE(inventory_movements.unit_cost, inventory_items.unit_cost, 0)), 0) as total')
+            ->value('total'), 2);
+
+        $inventoryExpense = round((float) (clone $inventoryBase)
+            ->where(function ($q) use ($cookCats) {
+                $q->whereNull('inventory_items.category')
+                    ->orWhereNotIn('inventory_items.category', $cookCats);
+            })
+            ->selectRaw('COALESCE(SUM(inventory_movements.quantity * COALESCE(inventory_movements.unit_cost, inventory_items.unit_cost, 0)), 0) as total')
+            ->value('total'), 2);
+
+        $pettyExpense = round((float) PettyExpense::query()
+            ->where('status', 'posted')
+            ->whereBetween('expense_date', [$from->toDateString(), $to->toDateString()])
+            ->sum('amount'), 2);
+
+        $facilityExpense = round((float) FacilityBill::query()
+            ->where('status', 'posted')
+            ->whereBetween('bill_date', [$from->toDateString(), $to->toDateString()])
+            ->sum('amount'), 2);
+
+        $facilityByType = FacilityBill::query()
+            ->where('status', 'posted')
+            ->whereBetween('bill_date', [$from->toDateString(), $to->toDateString()])
+            ->selectRaw('bill_type, SUM(amount) as total')
+            ->groupBy('bill_type')
+            ->orderByDesc('total')
+            ->get()
+            ->map(fn ($r) => [
+                'type' => (string) $r->bill_type,
+                'label' => FacilityBill::typeLabel($r->bill_type),
+                'total' => round((float) $r->total, 2),
+            ])
+            ->values()
+            ->all();
+
+        $cookByCategory = InventoryMovement::query()
+            ->where('inventory_movements.type', 'in')
+            ->whereBetween('inventory_movements.moved_at', [$from, $to])
+            ->leftJoin('inventory_items', 'inventory_items.id', '=', 'inventory_movements.inventory_item_id')
+            ->whereIn('inventory_items.category', $cookCats)
+            ->selectRaw('inventory_items.category as category, COALESCE(SUM(inventory_movements.quantity * COALESCE(inventory_movements.unit_cost, inventory_items.unit_cost, 0)), 0) as total')
+            ->groupBy('inventory_items.category')
+            ->orderByDesc('total')
+            ->get()
+            ->map(fn ($r) => [
+                'category' => (string) $r->category,
+                'label' => InventoryItem::categoryLabel($r->category),
+                'total' => round((float) $r->total, 2),
+            ])
+            ->values()
+            ->all();
+
+        $inventoryByCategory = InventoryMovement::query()
+            ->where('inventory_movements.type', 'in')
+            ->whereBetween('inventory_movements.moved_at', [$from, $to])
+            ->leftJoin('inventory_items', 'inventory_items.id', '=', 'inventory_movements.inventory_item_id')
+            ->where(function ($q) use ($cookCats) {
+                $q->whereNull('inventory_items.category')
+                    ->orWhereNotIn('inventory_items.category', $cookCats);
+            })
+            ->selectRaw('inventory_items.category as category, COALESCE(SUM(inventory_movements.quantity * COALESCE(inventory_movements.unit_cost, inventory_items.unit_cost, 0)), 0) as total')
+            ->groupBy('inventory_items.category')
+            ->orderByDesc('total')
+            ->get()
+            ->map(fn ($r) => [
+                'category' => (string) ($r->category ?: 'other'),
+                'label' => InventoryItem::categoryLabel($r->category ?: 'other'),
+                'total' => round((float) $r->total, 2),
+            ])
+            ->values()
+            ->all();
+
+        $pettyBySpentFor = PettyExpense::query()
+            ->where('status', 'posted')
+            ->whereBetween('expense_date', [$from->toDateString(), $to->toDateString()])
+            ->selectRaw('spent_for, SUM(amount) as total')
+            ->groupBy('spent_for')
+            ->orderByDesc('total')
+            ->limit(40)
+            ->get()
+            ->map(fn ($r) => [
+                'label' => (string) ($r->spent_for ?: '—'),
+                'total' => round((float) $r->total, 2),
+            ])
+            ->values()
+            ->all();
+
+        $salarySlips = SalarySlip::query()
+            ->with('staff:id,name')
+            ->where('status', 'paid')
+            ->whereNotNull('paid_at')
+            ->whereBetween('paid_at', [$from, $to])
+            ->orderByDesc('net_salary')
+            ->get();
+
+        $salaryExpense = round((float) $salarySlips->sum('net_salary'), 2);
+
+        $salaryByStaff = $salarySlips
+            ->groupBy('user_id')
+            ->map(function ($slips) {
+                $first = $slips->first();
+                $name = trim((string) ($first?->staff?->name ?? ''));
+
+                return [
+                    'label' => $name !== '' ? $name : ('Staff #'.($first?->user_id ?? '—')),
+                    'total' => round((float) $slips->sum('net_salary'), 2),
+                ];
+            })
+            ->sortByDesc('total')
+            ->values()
+            ->all();
+
+        $ownerDraws = round((float) OwnerDraw::query()
+            ->where('status', 'posted')
+            ->whereBetween('draw_date', [$from->toDateString(), $to->toDateString()])
+            ->sum('amount'), 2);
+
+        $canteen = $this->canteenPeriodTotals($from, $to);
+        $canteenInvested = $canteen['stock_cost'];
+        $canteenReturned = $canteen['sales'];
+        $canteenProfit = $canteen['profit'];
+
+        $expense = round(
+            $pharmacyExpense + $inventoryExpense + $cookExpense + $pettyExpense + $facilityExpense + $canteenInvested + $salaryExpense,
+            2
+        );
+        $income = round($collection + $canteenReturned, 2);
+        $profit = round($income - $expense, 2);
+        $afterOwner = round($profit - $ownerDraws, 2);
+
+        return [
+            'collection' => $collection,
+            'opd_hospital_share' => $opdHospitalShare,
+            'pharmacy_expense' => $pharmacyExpense,
+            'inventory_expense' => $inventoryExpense,
+            'cook_expense' => $cookExpense,
+            'petty_expense' => $pettyExpense,
+            'facility_expense' => $facilityExpense,
+            'salary_expense' => $salaryExpense,
+            'owner_draws' => $ownerDraws,
+            'canteen_sales' => $canteenReturned,
+            'canteen_invested' => $canteenInvested,
+            'canteen_returned' => $canteenReturned,
+            'canteen_profit' => $canteenProfit,
+            'facility_by_type' => $facilityByType,
+            'cook_by_category' => $cookByCategory,
+            'inventory_by_category' => $inventoryByCategory,
+            'petty_by_spent_for' => $pettyBySpentFor,
+            'salary_by_staff' => $salaryByStaff,
+            'income' => $income,
+            'expense' => $expense,
+            'profit' => $profit,
+            'after_owner_draws' => $afterOwner,
+        ];
+    }
+
+    /** Expandable expense-sources detail: deep rows (staff, bill types, categories). */
+    private function expenseSourcesDetail(array $pl): array
+    {
+        $money = fn (float $n) => number_format($n, 0);
+
+        $facilityRows = collect($pl['facility_by_type'] ?? [])
+            ->map(fn ($r) => [$r['label'], $money((float) $r['total'])])
+            ->values()
+            ->all();
+        $cookRows = collect($pl['cook_by_category'] ?? [])
+            ->map(fn ($r) => [$r['label'], $money((float) $r['total'])])
+            ->values()
+            ->all();
+        $inventoryRows = collect($pl['inventory_by_category'] ?? [])
+            ->map(fn ($r) => [$r['label'], $money((float) $r['total'])])
+            ->values()
+            ->all();
+        $pettyRows = collect($pl['petty_by_spent_for'] ?? [])
+            ->map(fn ($r) => [$r['label'], $money((float) $r['total'])])
+            ->values()
+            ->all();
+        $salaryRows = collect($pl['salary_by_staff'] ?? [])
+            ->map(fn ($r) => [$r['label'], $money((float) $r['total'])])
+            ->values()
+            ->all();
+
+        $groups = [
+            [
+                'key' => 'pharmacy',
+                'label' => 'Pharmacy',
+                'item_count' => 1,
+                'total_qty' => $money((float) $pl['pharmacy_expense']),
+                'status' => '',
+                'rows' => [['Medicine stock in', $money((float) $pl['pharmacy_expense'])]],
+            ],
+            [
+                'key' => 'inventory',
+                'label' => 'Inventory',
+                'item_count' => max(count($inventoryRows), 1),
+                'total_qty' => $money((float) $pl['inventory_expense']),
+                'status' => '',
+                'rows' => $inventoryRows ?: [['No inventory stock-in', $money((float) $pl['inventory_expense'])]],
+            ],
+            [
+                'key' => 'cook',
+                'label' => 'Cook',
+                'item_count' => max(count($cookRows), 1),
+                'total_qty' => $money((float) $pl['cook_expense']),
+                'status' => '',
+                'rows' => $cookRows ?: [['No cook stock-in', $money((float) $pl['cook_expense'])]],
+            ],
+            [
+                'key' => 'petty',
+                'label' => 'Petty expenses',
+                'item_count' => max(count($pettyRows), 1),
+                'total_qty' => $money((float) $pl['petty_expense']),
+                'status' => '',
+                'rows' => $pettyRows ?: [['No petty expenses', $money((float) $pl['petty_expense'])]],
+            ],
+            [
+                'key' => 'facility',
+                'label' => 'Facility bills',
+                'item_count' => max(count($facilityRows), 1),
+                'total_qty' => $money((float) $pl['facility_expense']),
+                'status' => '',
+                'rows' => $facilityRows ?: [['No facility bills', $money((float) $pl['facility_expense'])]],
+            ],
+            [
+                'key' => 'canteen',
+                'label' => 'Canteen invested',
+                'item_count' => 1,
+                'total_qty' => $money((float) $pl['canteen_invested']),
+                'status' => '',
+                'rows' => [['Stock purchased', $money((float) $pl['canteen_invested'])]],
+            ],
+            [
+                'key' => 'salaries',
+                'label' => 'Paid salaries',
+                'item_count' => max(count($salaryRows), 1),
+                'total_qty' => $money((float) $pl['salary_expense']),
+                'status' => '',
+                'rows' => $salaryRows ?: [['No paid salaries', $money((float) $pl['salary_expense'])]],
+            ],
+        ];
+
+        $flatRows = [];
+        foreach ($groups as $g) {
+            $flatRows[] = [$g['label'], $g['total_qty']];
+        }
+
+        return [
+            'title' => 'Expense sources',
+            'presentation' => 'groups',
+            'group_columns' => ['Source', 'Lines', 'Total PKR', ' '],
+            'columns' => ['Detail', 'Amount'],
+            'empty_group_message' => 'No breakdown for this source.',
+            'allow_filter' => false,
+            'search_placeholder' => 'Search',
+            'groups' => $groups,
+            'rows' => $flatRows,
+        ];
+    }
+
+    /** Net profit composition only (income − expenses). Owner draws live on their own KPI. */
+    private function netProfitDetail(array $pl): array
+    {
+        $money = fn (float $n) => number_format($n, 0);
+
+        return [
+            'title' => 'Net profit',
+            'columns' => ['Item', 'Amount'],
+            'allow_filter' => false,
+            'search_placeholder' => 'Search',
+            'rows' => [
+                ['Income — Collection (fees)', $money((float) $pl['collection'])],
+                ['  · OPD hospital 50%', $money((float) ($pl['opd_hospital_share'] ?? 0))],
+                ['Income — Canteen returned', $money((float) $pl['canteen_returned'])],
+                ['Expense — Pharmacy', $money((float) $pl['pharmacy_expense'])],
+                ['Expense — Inventory', $money((float) $pl['inventory_expense'])],
+                ['Expense — Cook', $money((float) $pl['cook_expense'])],
+                ['Expense — Petty', $money((float) $pl['petty_expense'])],
+                ['Expense — Facility bills', $money((float) $pl['facility_expense'])],
+                ['Expense — Canteen invested', $money((float) $pl['canteen_invested'])],
+                ['Expense — Paid salaries', $money((float) $pl['salary_expense'])],
+                ['Net profit', $money((float) $pl['profit'])],
+            ],
+        ];
+    }
+
+    /** @return array{sales: float, paid: float, payable: float, stock_cost: float, invested: float, returned: float, profit: float, sales_count: int} */
     private function canteenPeriodTotals(Carbon $from, Carbon $to): array
     {
         $salesQuery = CanteenSale::query()
@@ -3130,11 +3412,16 @@ class ReportController extends Controller
             ->selectRaw('COALESCE(SUM(quantity * COALESCE(unit_cost, 0)), 0) as c')
             ->value('c');
 
+        $stockCost = round($stockCost, 2);
+        $sales = round($sales, 2);
+
         return [
-            'sales' => round($sales, 2),
+            'sales' => $sales,
             'paid' => round($paid, 2),
             'payable' => round($payable, 2),
-            'stock_cost' => round($stockCost, 2),
+            'stock_cost' => $stockCost,
+            'invested' => $stockCost,
+            'returned' => $sales,
             'profit' => round($sales - $stockCost, 2),
             'sales_count' => $salesCount,
         ];
@@ -3232,27 +3519,35 @@ class ReportController extends Controller
                     ],
                 ],
                 [
-                    'key' => 'stock_cost',
-                    'label' => 'Stock cost',
-                    'value' => $totals['stock_cost'],
+                    'key' => 'invested',
+                    'label' => 'Invested',
+                    'value' => $totals['invested'],
                     'money' => true,
-                    'meta' => 'Stock received',
+                    'meta' => 'Stock purchased',
                     'tone' => 'purple',
+                ],
+                [
+                    'key' => 'returned',
+                    'label' => 'Returned',
+                    'value' => $totals['returned'],
+                    'money' => true,
+                    'meta' => 'Sales in range',
+                    'tone' => 'blue',
                 ],
                 [
                     'key' => 'profit',
                     'label' => 'Canteen profit',
                     'value' => $totals['profit'],
                     'money' => true,
-                    'meta' => 'Sales − stock cost',
+                    'meta' => 'Returned − invested',
                     'tone' => $totals['profit'] >= 0 ? 'green' : 'red',
                     'detail' => [
                         'title' => 'Canteen profit',
                         'columns' => ['Item', 'Amount'],
                         'allow_filter' => false,
                         'rows' => [
-                            ['Sales', number_format($totals['sales'], 0)],
-                            ['Stock cost', number_format($totals['stock_cost'], 0)],
+                            ['Invested (stock in)', number_format($totals['invested'], 0)],
+                            ['Returned (sales)', number_format($totals['returned'], 0)],
                             ['Collected', number_format($totals['paid'], 0)],
                             ['Bill due', number_format($totals['payable'], 0)],
                             ['Canteen profit', number_format($totals['profit'], 0)],
